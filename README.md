@@ -63,10 +63,22 @@
 - Release page with notes: [latest release](https://github.com/amiitdev/TermuxKeyboard/releases/latest)
 - Committed copy in the repo: [`apk/TermuxKeyboard-debug.apk`](apk/TermuxKeyboard-debug.apk)
 - Direct raw URL: `https://raw.githubusercontent.com/amiitdev/TermuxKeyboard/main/apk/TermuxKeyboard-debug.apk`
-- SHA-256: `2fcf3001321ad46a769b76ac9add350c0af559e957f2122730bd81e6ffcfaf45`
-- Size: ~65 MB · `versionName 1.0` · `minSdk 26` (Android 8+) · debug-signed
+- SHA-256: `362c65d7bbab3109d3329afdb557f75cb3a70b07b336b20675f355c3b31aba6b`
+- Size: ~64 MB · `versionName 1.1.0` (`versionCode 2`) · `minSdk 26` (Android 8+) · debug-signed
 
 > It is a **debug-signed** APK, so Android will ask you to allow installation from unknown sources. It includes the English/हिंदी/Hinglish suggestion engine, voice typing and on-device translation. To build your own signed release instead, follow [Quick start](#-quick-start).
+
+### New in v1.1.0 — colorful launcher icon
+
+<p align="center">
+  <img src="docs/screenshots/new-launcher-icon.png" alt="New colorful launcher icon on the phone">
+</p>
+
+The old white-on-blue microphone icon was replaced with a keyboard glyph scraped from
+[Material Symbols (Apache-2.0)](https://iconsdb.app/icon/material-symbols/keyboard), recolored
+white on an indigo → violet → pink gradient with three tiny "suggestion" dots. It ships as a full
+adaptive icon (foreground + background at all five densities) plus legacy square/round PNGs.
+Attribution and the upstream license are in [`docs/assets/`](docs/assets/).
 
 ---
 
@@ -623,6 +635,7 @@ TermuxKeyboard/
 │   ├── build.gradle.kts                 # SDK config + ML Kit Translate
 │   └── src/main/
 │       ├── AndroidManifest.xml          # permissions, IME service, <queries>
+│       ├── mipmap-*/                    # colorful adaptive + legacy launcher icon
 │       ├── java/com/amiitdev/termuxkeyboard/
 │       │   ├── CustomKeyboardService.kt # the IME: keys, panels, voice, suggestions
 │       │   ├── SuggestionEngine.kt      # English + हिंदी + Hinglish prefix engine
@@ -640,6 +653,7 @@ TermuxKeyboard/
 ├── settings.gradle.kts                  # repositories + module
 ├── gradle/wrapper/                      # Gradle 8.14.3 wrapper
 ├── docs/screenshots/                    # device screenshots used in this README
+├── docs/assets/                         # scraped SVG + Apache-2.0 license for the icon
 └── README.md                            # this file
 ```
 
