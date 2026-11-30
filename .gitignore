@@ -4,6 +4,9 @@
 *.apk
 *.aab
 
+# Exception: the ready-to-download APK shipped for users
+!apk/*.apk
+
 # Local machine config (contains the SDK path)
 local.properties
 

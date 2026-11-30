@@ -10,6 +10,7 @@
 ![targetSdk](https://img.shields.io/badge/targetSdk-35-3DDC84)
 ![Build](https://img.shields.io/badge/build-passing-2EA44F)
 ![Device tested](https://img.shields.io/badge/tested%20on-iQOO%20I2305%20%2F%20Android%2016-6C5CE7)
+[![Download APK](https://img.shields.io/badge/Download-APK-2EA44F?logo=github)](https://github.com/amiitdev/TermuxKeyboard/releases/latest)
 
 </div>
 
@@ -26,6 +27,7 @@
 
 ## 📑 Contents
 
+- [Download](#-download)
 - [Why another keyboard?](#-why-another-keyboard)
 - [Features](#-features)
 - [Quick start](#-quick-start)
@@ -49,6 +51,22 @@
 - [Project structure](#-project-structure)
 - [Design decisions and gotchas](#-design-decisions-and-gotchas)
 - [Troubleshooting](#-troubleshooting)
+
+---
+
+## ⬇️ Download
+
+**Pre-built APK (ready to sideload):**
+
+<a href="https://github.com/amiitdev/TermuxKeyboard/releases/latest/download/TermuxKeyboard-debug.apk"><b>📦 Download TermuxKeyboard-debug.apk</b></a>
+
+- Release page with notes: [latest release](https://github.com/amiitdev/TermuxKeyboard/releases/latest)
+- Committed copy in the repo: [`apk/TermuxKeyboard-debug.apk`](apk/TermuxKeyboard-debug.apk)
+- Direct raw URL: `https://raw.githubusercontent.com/amiitdev/TermuxKeyboard/main/apk/TermuxKeyboard-debug.apk`
+- SHA-256: `2fcf3001321ad46a769b76ac9add350c0af559e957f2122730bd81e6ffcfaf45`
+- Size: ~65 MB · `versionName 1.0` · `minSdk 26` (Android 8+) · debug-signed
+
+> It is a **debug-signed** APK, so Android will ask you to allow installation from unknown sources. It includes the English/हिंदी/Hinglish suggestion engine, voice typing and on-device translation. To build your own signed release instead, follow [Quick start](#-quick-start).
 
 ---
 
@@ -600,6 +618,7 @@ Data flow in one sentence: **one service reads preferences, one inflated view re
 
 ```text
 TermuxKeyboard/
+├── apk/TermuxKeyboard-debug.apk          # ready-to-download sideload build
 ├── app/
 │   ├── build.gradle.kts                 # SDK config + ML Kit Translate
 │   └── src/main/
