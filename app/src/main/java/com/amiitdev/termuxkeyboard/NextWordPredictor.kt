@@ -30,10 +30,18 @@ class NextWordPredictor(private val context: Context) {
     fun tokenize(text: String): List<String> =
         wordRegex.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
 
-    /** Last one or two complete words before the cursor, for context. */
+    /**
+     * Last one or two complete words before the cursor, for context.
+     * If the cursor sits directly after a word character that is the partial
+     * word being typed, so drop it; after a separator it is already complete.
+     */
     fun recentWords(textBeforeCursor: String): List<String> {
         val words = tokenize(textBeforeCursor)
-        return if (words.isEmpty()) emptyList() else words.dropLast(1).takeLast(2)
+        if (words.isEmpty()) return emptyList()
+        val endsWithWord = textBeforeCursor.lastOrNull()?.toString()?.let {
+            wordRegex.matches(it)
+        } == true
+        return if (endsWithWord) words.dropLast(1).takeLast(2) else words.takeLast(2)
     }
 
     /** Load once. Safe to call repeatedly; warm up from the IME's onCreate. */

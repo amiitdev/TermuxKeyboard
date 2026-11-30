@@ -64,7 +64,7 @@
 - Release page with notes: [latest release](https://github.com/amiitdev/TermuxKeyboard/releases/latest)
 - Committed copy in the repo: [`apk/TermuxKeyboard-debug.apk`](apk/TermuxKeyboard-debug.apk)
 - Direct raw URL: `https://raw.githubusercontent.com/amiitdev/TermuxKeyboard/main/apk/TermuxKeyboard-debug.apk`
-- SHA-256: `fa5f097b689e5983ae0e52162cf24ee4f3cefe4210eb808fcdabeb65ec3e8b8f`
+- SHA-256: `3058ffe90832432ba3c3ebb05161867a94852ab4a8db5ba91d0a2e5eed422197`
 - Size: ~65 MB · `versionName 1.2.0` (`versionCode 3`) · `minSdk 26` (Android 8+) · debug-signed
 
 > It is a **debug-signed** APK, so Android will ask you to allow installation from unknown sources. It includes the English/हिंदी/Hinglish suggestion engine, voice typing and on-device translation. To build your own signed release instead, follow [Quick start](#-quick-start).
@@ -623,7 +623,12 @@ Generation runs offline on the laptop, not in the app:
 
 - `./gradlew assembleDebug` → BUILD SUCCESSFUL; installed via `adb install -r` as `versionName 1.2.0`.
 - APK grew from **64 MB → 65 MB** (the 1.2 MB model is bundled).
-- Model and correction candidates were checked offline against the generated table; the on-screen toggle/suggestion check needs the phone unlocked (it was locked when this phase was written).
+- Verified on the iQOO I2305: the two **AI SUGGESTIONS** switches appear in Settings and default to on; typing `kaise` shows **kaise / कैसे**; pressing space shows predicted next words **hai / ho** in the strip.
+
+<p align="center">
+  <img src="docs/screenshots/ai-settings-toggles.png" alt="AI suggestion toggles in Settings" width="330">
+  <img src="docs/screenshots/next-word-predictions.png" alt="Next-word predictions after a space" width="330">
+</p>
 
 ---
 
