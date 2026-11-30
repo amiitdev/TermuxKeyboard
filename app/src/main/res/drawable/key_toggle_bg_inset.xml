@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sticky-toggle (CTRL / ALT / ?123) variant of key_bg_inset: full-cell touch
+     target, 2dp visible side gap. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/key_toggle_bg"
+    android:insetLeft="2dp"
+    android:insetRight="2dp" />

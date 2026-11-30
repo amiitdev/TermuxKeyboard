@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reference palette: Neon Purple Termux Keyboard -->
+    <color name="amoled_background">#000000</color>
+    <color name="keyboard_surface">#0B0B12</color>
+    <color name="key_surface">#191923</color>
+    <color name="key_surface_alt">#22222E</color>
+    <color name="accent_primary">#A855F7</color>
+    <color name="accent_secondary">#8B5CF6</color>
+    <color name="text_primary">#FFFFFF</color>
+    <color name="text_secondary">#A1A1AA</color>
+    <color name="subtle_border">#303040</color>
+    <color name="accent_soft">#2A1740</color>
+    <color name="accent_glow">#7C3AED</color>
+    <color name="status_green">#22C55E</color>
+    <color name="mic_recording">#EF4444</color>
+
+    <!-- App setup screen reuses the same palette -->
+    <color name="app_background">#000000</color>
+    <color name="kb_background">#000000</color>
+    <color name="kb_status">#191923</color>
+    <color name="kb_key">#191923</color>
+    <color name="kb_key_pressed">#2A1740</color>
+    <color name="kb_key_active">#A855F7</color>
+    <color name="kb_border">#303040</color>
+    <color name="kb_text">#FFFFFF</color>
+    <color name="kb_accent">#A855F7</color>
+    <color name="kb_mic">#A855F7</color>
+    <color name="kb_mic_pressed">#8B5CF6</color>
+    <color name="kb_mic_active">#EF4444</color>
+</resources>

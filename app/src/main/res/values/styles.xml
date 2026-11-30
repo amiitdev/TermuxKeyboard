@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Base theme: all colours come from.attributes so one preference switches the whole IME. -->
+    <style name="KeyboardTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">?attr/kbdPanel</item>
+        <item name="android:colorAccent">?attr/kbdAccent</item>
+        <item name="android:textColorPrimary">?attr/kbdText</item>
+        <item name="android:colorControlActivated">?attr/kbdAccent</item>
+    </style>
+
+    <style name="KeyboardTheme.Amoled">
+        <item name="kbdPanel">#000000</item>
+        <item name="kbdSurface">#0B0B12</item>
+        <item name="kbdKeyStart">#22222E</item>
+        <item name="kbdKeyEnd">#191923</item>
+        <item name="kbdKeyPressed">#2A1740</item>
+        <item name="kbdKeySelected">#3B2258</item>
+        <item name="kbdBorder">#303040</item>
+        <item name="kbdAccent">#A855F7</item>
+        <item name="kbdAccent2">#8B5CF6</item>
+        <item name="kbdText">#FFFFFF</item>
+        <item name="kbdTextSecondary">#A1A1AA</item>
+        <item name="kbdGlow">#7C3AED</item>
+        <item name="kbdMicActive">#EF4444</item>
+    </style>
+
+    <style name="KeyboardTheme.Midnight">
+        <item name="kbdPanel">#050B14</item>
+        <item name="kbdSurface">#0A1622</item>
+        <item name="kbdKeyStart">#12283B</item>
+        <item name="kbdKeyEnd">#0E1E2E</item>
+        <item name="kbdKeyPressed">#123C57</item>
+        <item name="kbdKeySelected">#155E75</item>
+        <item name="kbdBorder">#1E3A52</item>
+        <item name="kbdAccent">#22D3EE</item>
+        <item name="kbdAccent2">#3B82F6</item>
+        <item name="kbdText">#F0F9FF</item>
+        <item name="kbdTextSecondary">#93C5FD</item>
+        <item name="kbdGlow">#0EA5E9</item>
+        <item name="kbdMicActive">#F43F5E</item>
+    </style>
+
+    <style name="KeyboardTheme.Sunset">
+        <item name="kbdPanel">#12060B</item>
+        <item name="kbdSurface">#1B0A12</item>
+        <item name="kbdKeyStart">#331426</item>
+        <item name="kbdKeyEnd">#26101D</item>
+        <item name="kbdKeyPressed">#5B1F3A</item>
+        <item name="kbdKeySelected">#7A2A4D</item>
+        <item name="kbdBorder">#4A2038</item>
+        <item name="kbdAccent">#FB7185</item>
+        <item name="kbdAccent2">#F59E0B</item>
+        <item name="kbdText">#FFF1F2</item>
+        <item name="kbdTextSecondary">#FDA4AF</item>
+        <item name="kbdGlow">#F43F5E</item>
+        <item name="kbdMicActive">#F97316</item>
+    </style>
+
+    <style name="KeyboardTheme.Emerald">
+        <item name="kbdPanel">#03120C</item>
+        <item name="kbdSurface">#071C14</item>
+        <item name="kbdKeyStart">#0E2A20</item>
+        <item name="kbdKeyEnd">#0A2018</item>
+        <item name="kbdKeyPressed">#0F3D2E</item>
+        <item name="kbdKeySelected">#0F5138</item>
+        <item name="kbdBorder">#1B4333</item>
+        <item name="kbdAccent">#34D399</item>
+        <item name="kbdAccent2">#10B981</item>
+        <item name="kbdText">#ECFDF5</item>
+        <item name="kbdTextSecondary">#A7F3D0</item>
+        <item name="kbdGlow">#059669</item>
+        <item name="kbdMicActive">#F87171</item>
+    </style>
+
+    <style name="KeyboardTheme.Sapphire">
+        <item name="kbdPanel">#060914</item>
+        <item name="kbdSurface">#0B1226</item>
+        <item name="kbdKeyStart">#16203A</item>
+        <item name="kbdKeyEnd">#10182C</item>
+        <item name="kbdKeyPressed">#1E2A52</item>
+        <item name="kbdKeySelected">#26377A</item>
+        <item name="kbdBorder">#253459</item>
+        <item name="kbdAccent">#60A5FA</item>
+        <item name="kbdAccent2">#3B82F6</item>
+        <item name="kbdText">#EFF6FF</item>
+        <item name="kbdTextSecondary">#BFDBFE</item>
+        <item name="kbdGlow">#2563EB</item>
+        <item name="kbdMicActive">#F43F5E</item>
+    </style>
+
+    <style name="KeyboardTheme.Ember">
+        <item name="kbdPanel">#120C06</item>
+        <item name="kbdSurface">#1C130B</item>
+        <item name="kbdKeyStart">#332213</item>
+        <item name="kbdKeyEnd">#271A0E</item>
+        <item name="kbdKeyPressed">#4A2F14</item>
+        <item name="kbdKeySelected">#6B3F14</item>
+        <item name="kbdBorder">#4A3320</item>
+        <item name="kbdAccent">#FBBF24</item>
+        <item name="kbdAccent2">#F59E0B</item>
+        <item name="kbdText">#FFFBEB</item>
+        <item name="kbdTextSecondary">#FDE68A</item>
+        <item name="kbdGlow">#F59E0B</item>
+        <item name="kbdMicActive">#EF4444</item>
+    </style>
+
+    <style name="AppTheme" parent="KeyboardTheme.Amoled" />
+
+    <!-- Key size: 52dp tall (Google Keyboard measures 44dp on this screen). With the
+         Termux rows gone the board is only four key rows, so the keys can be this big
+         and the whole keyboard is still shorter than before (279dp). Every key spans
+         its whole grid cell, so there is no dead strip between neighbours; the 2dp
+         side gap is drawn by the inset background, so it is visual only. -->
+    <style name="KeyButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">0dp</item>
+        <item name="android:layout_marginEnd">0dp</item>
+        <item name="android:background">@drawable/key_bg_inset</item>
+        <item name="android:textColor">?attr/kbdText</item>
+        <item name="android:textSize">14dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:paddingEnd">2dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:stateListAnimator">@animator/key_press</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <style name="KeyButton.Accent">
+        <item name="android:background">@drawable/key_accent_bg_inset</item>
+        <item name="android:textColor">?attr/kbdText</item>
+    </style>
+
+    <!-- Compact keys for the translator panel: it shares the screen with the keyboard,
+         so its rows are a little shorter than the typing keys. -->
+    <style name="KeyButton.Compact">
+        <item name="android:layout_height">44dp</item>
+        <item name="android:textSize">12dp</item>
+    </style>
+
+    <style name="KeyButton.Compact.Accent">
+        <item name="android:background">@drawable/key_accent_bg_inset</item>
+        <item name="android:textColor">?attr/kbdText</item>
+    </style>
+
+    <style name="ToolbarButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:layout_marginEnd">2dp</item>
+        <item name="android:background">@drawable/key_bg</item>
+        <item name="android:textColor">?attr/kbdText</item>
+        <item name="android:textSize">14dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:stateListAnimator">@animator/key_press</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <style name="ToolbarButton.Accent">
+        <item name="android:background">@drawable/key_toggle_bg</item>
+        <item name="android:textColor">?attr/kbdAccent</item>
+    </style>
+
+</resources>

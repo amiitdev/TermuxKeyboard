@@ -1,0 +1,27 @@
+# Gradle / build outputs
+.gradle/
+**/build/
+*.apk
+*.aab
+
+# Local machine config (contains the SDK path)
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local backups made during development
+.backup-*/
+
+# Crash / capture dumps
+/captures/
+.externalNativeBuild/
+.cxx/

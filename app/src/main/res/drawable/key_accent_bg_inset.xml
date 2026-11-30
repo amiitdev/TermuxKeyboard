@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Accent (SHIFT / ENTER / ABC) variant of key_bg_inset: full-cell touch target,
+     2dp visible side gap. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/key_accent_bg"
+    android:insetLeft="2dp"
+    android:insetRight="2dp" />

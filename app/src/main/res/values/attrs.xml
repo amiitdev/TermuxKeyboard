@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="kbdPanel" format="color" />
+    <attr name="kbdSurface" format="color" />
+    <attr name="kbdKeyStart" format="color" />
+    <attr name="kbdKeyEnd" format="color" />
+    <attr name="kbdKeyPressed" format="color" />
+    <attr name="kbdKeySelected" format="color" />
+    <attr name="kbdBorder" format="color" />
+    <attr name="kbdAccent" format="color" />
+    <attr name="kbdAccent2" format="color" />
+    <attr name="kbdText" format="color" />
+    <attr name="kbdTextSecondary" format="color" />
+    <attr name="kbdGlow" format="color" />
+    <attr name="kbdMicActive" format="color" />
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Gboard-style key: the touch target fills the whole grid cell, so there is no
+    dead strip between two keys (a tap near an edge always lands on the nearest
+    key instead of being swallowed by the gap). The visible key keeps the exact
+    same 2dp side gap as before because the background is inset, not the view.
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/key_bg"
+    android:insetLeft="2dp"
+    android:insetRight="2dp" />

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Termux Voice Keyboard</string>
+    <string name="ime_name">Termux Voice Keyboard</string>
+
+    <string name="intro">A minimal, native IME that keeps voice typing available inside Termux (TYPE_NULL editors).</string>
+    <string name="status_label">Setup status</string>
+    <string name="btn_permission">1. Grant microphone permission</string>
+    <string name="btn_ime_settings">2. Open Input Method Settings</string>
+    <string name="btn_picker">3. Open Input Method Picker</string>
+
+    <string name="speech_prompt">Speak to type into the terminal</string>
+    <string name="listening">Listening&#8230; tap MIC again to stop</string>
+    <string name="processing">Processing speech&#8230;</string>
+    <string name="mic_permission_needed">Microphone permission missing &#8212; open the keyboard app to grant it</string>
+    <string name="speech_unavailable">No speech recognition service is available on this device</string>
+    <string name="permission_granted">RECORD_AUDIO already granted</string>
+    <string name="status_granted">GRANTED</string>
+    <string name="status_denied">NOT GRANTED</string>
+    <string name="status_hint">1. Grant microphone permission.\n2. Enable this keyboard in Input Method Settings.\n3. Select it with the picker, then open Termux and long-press the terminal to choose it as the input method.</string>
+
+    <string name="mode_termux">Termux Mode</string>
+    <string name="mode_normal">Normal Mode</string>
+    <string name="clipboard_empty">Clipboard is empty</string>
+    <string name="clipboard_pasted">Clipboard pasted</string>
+    <string name="emoji_added">Emoji inserted</string>
+</resources>
