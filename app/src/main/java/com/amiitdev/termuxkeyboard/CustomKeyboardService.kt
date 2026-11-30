@@ -172,6 +172,8 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         super.onCreate()
         haptics = HapticEngine(this)
         suggestionEngine = SuggestionEngine(this)
+        // Load the tiny n-gram model off the main thread so typing stays responsive.
+        Thread { suggestionEngine.warmUp() }.start()
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this).also {
                 it.setRecognitionListener(this)
@@ -689,9 +691,10 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
             }
             return
         }
-        val prefix = suggestionEngine.currentWord(currentInputConnection)
-        val words = if (prefix.isEmpty()) emptyList()
-                    else suggestionEngine.suggestions(prefix, suggestionButtons.size)
+        val ic = currentInputConnection
+        val prefix = suggestionEngine.currentWord(ic)
+        val contextWords = suggestionEngine.recentWords(ic)
+        val words = suggestionEngine.suggestions(prefix, suggestionButtons.size, contextWords)
         if (words != suggestionWords) {
             suggestionWords = words
             suggestionButtons.forEachIndexed { index, button ->
@@ -711,7 +714,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
     private fun learnCurrentWord(ic: InputConnection) {
         val word = suggestionEngine.currentWord(ic)
-        if (word.length >= 2) suggestionEngine.learn(word)
+        if (word.length >= 2) suggestionEngine.learn(word, suggestionEngine.recentWords(ic))
     }
 
     /** Replaces the half-typed word with the picked completion, plus a space. */
@@ -719,6 +722,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         haptics.tap(HapticEngine.Kind.NORMAL)
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val contextWords = suggestionEngine.recentWords(ic)
         if (selected.isEmpty()) {
             val partial = suggestionEngine.currentWord(ic)
             if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
@@ -726,7 +730,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         } else {
             ic.commitText(word, 1)
         }
-        suggestionEngine.learn(word)
+        suggestionEngine.learn(word, contextWords)
         suggestionWords = emptyList()
         suggestionButtons.forEach {
             it?.text = ""
@@ -857,6 +861,13 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
                 if (suggestionEngine.enabled) "Suggestions: On" else "Suggestions: Off"
             ).setOnMenuItemClickListener {
                 suggestionEngine.setEnabled(!suggestionEngine.enabled)
+                refreshSuggestions()
+                true
+            }
+            popup.menu.add(
+                if (suggestionEngine.nextWordEnabled) "AI predictions: On" else "AI predictions: Off"
+            ).setOnMenuItemClickListener {
+                suggestionEngine.nextWordEnabled = !suggestionEngine.nextWordEnabled
                 refreshSuggestions()
                 true
             }

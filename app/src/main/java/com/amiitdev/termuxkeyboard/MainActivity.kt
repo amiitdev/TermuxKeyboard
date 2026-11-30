@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private val hapticPrefs by lazy { getSharedPreferences("keyboard_haptics", MODE_PRIVATE) }
     private val themePrefs by lazy { getSharedPreferences("keyboard_theme", MODE_PRIVATE) }
     private val sizePrefs by lazy { getSharedPreferences("keyboard_size", MODE_PRIVATE) }
+    private val aiPrefs by lazy { getSharedPreferences(AiSettings.PREFS, MODE_PRIVATE) }
 
     private fun keyHeight(): Int = sizePrefs.getInt("key_height_dp", DEFAULT_HEIGHT).coerceIn(40, 68)
     private fun keyWidth(): Int = sizePrefs.getInt("keyboard_width_pct", DEFAULT_WIDTH).coerceIn(70, 100)
@@ -72,6 +73,7 @@ class MainActivity : Activity() {
         }
 
         setupHapticSettings()
+        setupAiSettings()
         setupThemeButtons()
         setupSizeSettings()
         refreshStatus()
@@ -174,6 +176,23 @@ class MainActivity : Activity() {
                 updateLabel(progress)
             }
         })
+    }
+
+    private fun setupAiSettings() {
+        val nextWord = findViewById<Switch>(R.id.switchNextWord)
+        val autocorrect = findViewById<Switch>(R.id.switchAutocorrect)
+        nextWord.isChecked = aiPrefs.getBoolean(
+            AiSettings.KEY_NEXT_WORD, AiSettings.DEFAULT_NEXT_WORD
+        )
+        autocorrect.isChecked = aiPrefs.getBoolean(
+            AiSettings.KEY_AUTOCORRECT, AiSettings.DEFAULT_AUTOCORRECT
+        )
+        nextWord.setOnCheckedChangeListener { _, on ->
+            aiPrefs.edit().putBoolean(AiSettings.KEY_NEXT_WORD, on).apply()
+        }
+        autocorrect.setOnCheckedChangeListener { _, on ->
+            aiPrefs.edit().putBoolean(AiSettings.KEY_AUTOCORRECT, on).apply()
+        }
     }
 
     private fun setupSizeSettings() {

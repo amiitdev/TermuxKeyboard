@@ -46,6 +46,7 @@
   - [Phase 12 — Auto-suggestions](#phase-12--auto-suggestions)
     - [Step 12.6 — Hindi and Hinglish](#step-126--hindi-and-hinglish)
   - [Phase 13 — Build, install and device verification](#phase-13--build-install-and-device-verification)
+  - [Phase 14 — On-device AI: next words and autocorrect](#phase-14--on-device-ai-next-words-and-autocorrect)
 - [Architecture](#-architecture)
 - [Controls](#-controls)
 - [Project structure](#-project-structure)
@@ -63,8 +64,8 @@
 - Release page with notes: [latest release](https://github.com/amiitdev/TermuxKeyboard/releases/latest)
 - Committed copy in the repo: [`apk/TermuxKeyboard-debug.apk`](apk/TermuxKeyboard-debug.apk)
 - Direct raw URL: `https://raw.githubusercontent.com/amiitdev/TermuxKeyboard/main/apk/TermuxKeyboard-debug.apk`
-- SHA-256: `362c65d7bbab3109d3329afdb557f75cb3a70b07b336b20675f355c3b31aba6b`
-- Size: ~64 MB · `versionName 1.1.0` (`versionCode 2`) · `minSdk 26` (Android 8+) · debug-signed
+- SHA-256: `fa5f097b689e5983ae0e52162cf24ee4f3cefe4210eb808fcdabeb65ec3e8b8f`
+- Size: ~65 MB · `versionName 1.2.0` (`versionCode 3`) · `minSdk 26` (Android 8+) · debug-signed
 
 > It is a **debug-signed** APK, so Android will ask you to allow installation from unknown sources. It includes the English/हिंदी/Hinglish suggestion engine, voice typing and on-device translation. To build your own signed release instead, follow [Quick start](#-quick-start).
 
@@ -100,7 +101,8 @@ No AndroidX, no Compose, no `KeyboardView`, no system restrictions. The micropho
 |---|---|
 | 🎙 **Voice typing** | Built-in `SpeechRecognizer`, partial results in a status strip; works in `TYPE_NULL` editors like Termux |
 | 🌐 **On-device translation** | ML Kit Translate, 11 languages (incl. Hindi and Hungarian), copy / insert / edit results |
-| 💡 **Word suggestions** | English, हिंदी (Devanagari) and Hinglish; up to 3 completions, learned words ranked higher, on/off toggle |
+| 💡 **Word suggestions** | English, हिंदी (Devanagari) and Hinglish; 3 completions, learned words ranked higher, on/off toggle |
+| 🤖 **On-device AI** | ~1.2 MB next-word n-gram model, tappable autocorrect, per-feature toggles in Settings — no internet |
 | 😊 **Emoji tray** | Scrollable grid, 176 emoji, tapping inserts without closing the tray |
 | 📋 **Clipboard** | One-tap paste into the focused app |
 | 🎞 **GIF button** | Opens GIPHY in the browser |
@@ -583,6 +585,48 @@ The code was exercised on an **iQOO I2305 (Android 16)** using ADB tap injection
 
 ---
 
+### Phase 14 — On-device AI: next words and autocorrect
+
+Shipped in **v1.2.0**. Still no network calls, no large model download, and no new Gradle dependency.
+
+#### Step 14.1 — Build a tiny next-word model
+
+Generation runs offline on the laptop, not in the app:
+
+1. Corpus: NLTK **Brown** + **Gutenberg** (~3.1 M usable tokens).
+2. Filter to *exactly* the words the keyboard already knows (the English, Hindi and Hinglish lists in `SuggestionEngine`) so predictions stay everyday-useful instead of Shakespearean.
+3. Add hand-seeded Hinglish/Devanagari phrase pairs (`kaise ho`, `namaste dost`, `ठीक है`, …) with high weight.
+4. Count word bigrams and trigrams; keep the top 12 completions per context (8 for trigrams).
+5. Write `app/src/main/assets/next_word_model.txt` — **1.2 MB**, 70,652 lines of `B|T <TAB> context <TAB> word <TAB> count`.
+
+#### Step 14.2 — `NextWordPredictor.kt`
+
+- Loads the asset once, on a background thread started from the IME's `onCreate`.
+- Tokenizes text before the cursor; context is the last one or two **complete** words.
+- Trigram context wins, bigram is the fallback; personal sequences learned from your typing are weighted above the corpus.
+- Scores are normalized to 0–200 and added as a **bounded bonus**, so exact matches, completions and learned words still outrank predictions.
+- After a space (empty prefix) the strip shows predicted next words: `kaise` → **ho / hai**, `namaste` → **dost / bhai**, `thank` → **you**.
+
+#### Step 14.3 — Autocorrect without silent rewrites
+
+- `CorrectionEngine.kt` builds a SymSpell-style delete index (edit distance ≤ 2) over the existing frequency lists — about 1–3 MB in memory, no extra asset.
+- Only unknown words of length 3–12 are considered, and only if the candidate is frequent enough; `i` → `I` is a special case.
+- The correction is placed in the **same suggestion strip** with a score of 8,000 — the user must tap it. Nothing is ever rewritten behind their back, which matters in terminal/password fields.
+
+#### Step 14.4 — Toggles exactly where you asked
+
+- **Settings → AI SUGGESTIONS** has two switches: *Next-word predictions* and *Autocorrect*, persisted in the `keyboard_ai` SharedPreferences.
+- The keyboard's ⋮ menu also gained **AI predictions: On/Off** for quick access.
+- Both default to **on**; switching them off restores the exact v1.1.0 behaviour.
+
+#### Step 14.5 — Verification
+
+- `./gradlew assembleDebug` → BUILD SUCCESSFUL; installed via `adb install -r` as `versionName 1.2.0`.
+- APK grew from **64 MB → 65 MB** (the 1.2 MB model is bundled).
+- Model and correction candidates were checked offline against the generated table; the on-screen toggle/suggestion check needs the phone unlocked (it was locked when this phase was written).
+
+---
+
 ## 🏗 Architecture
 
 ```mermaid
@@ -609,7 +653,7 @@ Data flow in one sentence: **one service reads preferences, one inflated view re
 
 | Area | Control | Behaviour |
 |---|---|---|
-| Suggestions | word strip | Tap a completion → replaces the partial word and adds a space; Hindi words insert in Devanagari |
+| Suggestions | word strip | Tap a completion → replaces the partial word and adds a space; after a space it shows predicted next words; autocorrect fixes are also tapped here |
 | Toolbar | MIC | Tap to start/stop voice typing; red while listening |
 | Toolbar | 📋 | Paste clipboard into the focused field |
 | Toolbar | ☺ | Open/close the emoji tray |
@@ -632,13 +676,18 @@ Data flow in one sentence: **one service reads preferences, one inflated view re
 TermuxKeyboard/
 ├── apk/TermuxKeyboard-debug.apk          # ready-to-download sideload build
 ├── app/
-│   ├── build.gradle.kts                 # SDK config + ML Kit Translate
+│   ├── build.gradle.kts                 # SDK config, ML Kit Translate, version 1.2.0
+│   ├── src/main/assets/
+│   │   └── next_word_model.txt          # 1.2 MB bundled next-word n-grams
 │   └── src/main/
 │       ├── AndroidManifest.xml          # permissions, IME service, <queries>
 │       ├── mipmap-*/                    # colorful adaptive + legacy launcher icon
 │       ├── java/com/amiitdev/termuxkeyboard/
 │       │   ├── CustomKeyboardService.kt # the IME: keys, panels, voice, suggestions
-│       │   ├── SuggestionEngine.kt      # English + हिंदी + Hinglish prefix engine
+│       │   ├── SuggestionEngine.kt      # prefix + multilingual + AI merge
+│       │   ├── NextWordPredictor.kt     # tiny on-device n-gram predictor
+│       │   ├── CorrectionEngine.kt      # SymSpell-style tappable autocorrect
+│       │   ├── AiSettings.kt            # shared preference keys for the toggles
 │       │   ├── HapticEngine.kt          # cached Vibrator, 3 strengths
 │       │   └── MainActivity.kt          # setup + preferences screen
 │       └── res/
@@ -670,6 +719,9 @@ TermuxKeyboard/
 | One XML view | Theme/size changes are one re-inflate; no manual recolouring |
 | Suggestions are prefix + learned words, in three dictionaries | Deterministic, offline, zero added dependencies |
 | Devanagari marks count as word characters | Otherwise Hindi words with matras/viramas would be truncated and rejected |
+| Next-word model is a 1.2 MB n-gram table, not an LLM | Instant inference, no download, no network, no battery drain |
+| Autocorrect is only a suggestion | Terminal/password fields must never be silently rewritten |
+| AI features have their own toggles | Users can return to the exact v1.1.0 behaviour in one tap |
 | Suggestions hidden for `TYPE_NULL`-style editors with no cursor text | No guessing — typing stays untouched |
 | `handler.postDelayed` refresh | Debounces backspace repeat and avoids UI jank |
 | `<queries>` for speech intents | Without it, Android 11+ hides recognition services |

@@ -6,12 +6,9 @@ import java.util.Locale
 /**
  * Tiny on-device word suggestion engine.
  *
- * It does two things only:
- *  1. Prefix lookup over a small, ordered list of common English words.
- *  2. Learns words the user actually types (stored in SharedPreferences) so the
- *     strip becomes personal over time.
- *
- * No network access, no new dependencies, no changes to how keys commit text.
+ * Combines prefix lookup (English / हिंदी / Hinglish), personal learned words,
+ * a bundled ~2.5 MB next-word n-gram model, and tappable autocorrect.
+ * No network, no large model, no changes to how keys commit text.
  */
 class SuggestionEngine(context: Context) {
 
@@ -502,6 +499,23 @@ class SuggestionEngine(context: Context) {
         hinglish.withIndex().associate { (index, pair) -> pair.first to (hinglish.size - index) }
     private val hinglishToHindi: Map<String, String> = hinglish.toMap()
 
+    // --- on-device AI additions (phase 0-2) -----------------------------------
+    private val predictor = NextWordPredictor(context)
+    private val aiPrefs = context.getSharedPreferences(AiSettings.PREFS, Context.MODE_PRIVATE)
+    private val knownWords: Set<String> =
+        (commonWords + hindiWords + hinglish.map { it.first }).toSet()
+    private val wordFrequency: Map<String, Int> =
+        commonWords.withIndex().associate { (index, word) -> word to (commonWords.size - index) }
+    private val correctionEngine = CorrectionEngine(knownWords, wordFrequency) { learned.keys }
+
+    var nextWordEnabled: Boolean
+        get() = predictor.enabled
+        set(value) { predictor.enabled = value }
+
+    var autocorrectEnabled: Boolean
+        get() = aiPrefs.getBoolean(AiSettings.KEY_AUTOCORRECT, AiSettings.DEFAULT_AUTOCORRECT)
+        set(value) = aiPrefs.edit().putBoolean(AiSettings.KEY_AUTOCORRECT, value).apply()
+
     var enabled: Boolean = prefs.getBoolean(KEY_ENABLED, true)
         private set
 
@@ -516,6 +530,15 @@ class SuggestionEngine(context: Context) {
     fun setEnabled(value: Boolean) {
         enabled = value
         prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+    }
+
+    /** Warm the model in the background so the first suggestion is not delayed. */
+    fun warmUp() = predictor.ensureLoaded()
+
+    /** Last one or two complete words before the cursor (for next-word context). */
+    fun recentWords(inputConnection: android.view.inputmethod.InputConnection?): List<String> {
+        val before = inputConnection?.getTextBeforeCursor(MAX_LOOKBACK, 0)?.toString().orEmpty()
+        return predictor.recentWords(before)
     }
 
     /**
@@ -549,13 +572,14 @@ class SuggestionEngine(context: Context) {
         return currentWord(before)
     }
 
-    /** Remembers a completed word, in any script. */
-    fun learn(rawWord: String) {
+    /** Remembers a completed word, in any script, and its local next-word context. */
+    fun learn(rawWord: String, contextWords: List<String> = emptyList()) {
         val word = rawWord.lowercase(Locale.ROOT).trim()
         if (word.length < 2 || !word.all(::isWordChar)) return
         val next = (learned[word] ?: 0) + 1
         learned[word] = next
         prefs.edit().putInt(word, next).apply()
+        if (contextWords.isNotEmpty()) predictor.learn(contextWords, word)
     }
 
     /**
@@ -567,9 +591,18 @@ class SuggestionEngine(context: Context) {
      *   typing "namaste" can insert "नमस्ते" directly.
      * - Personal words always outrank the built-in lists.
      */
-    fun suggestions(prefix: String, limit: Int = 3): List<String> {
+    fun suggestions(
+        prefix: String,
+        limit: Int = 3,
+        contextWords: List<String> = emptyList()
+    ): List<String> {
         val needle = prefix.lowercase(Locale.ROOT)
-        if (needle.isEmpty() || !needle.all(::isWordChar)) return emptyList()
+
+        // No partial word: show only next-word predictions after a separator.
+        if (needle.isEmpty()) {
+            return predictor.predict(contextWords, "", limit).keys.take(limit)
+        }
+        if (!needle.all(::isWordChar)) return emptyList()
 
         val scored = ArrayList<Pair<String, Int>>(48)
 
@@ -604,6 +637,17 @@ class SuggestionEngine(context: Context) {
                 // Personal words outrank the built-in lists.
                 scored.add(word to (10_000 + minOf(count, 100) * 10 - word.length))
             }
+        }
+
+        // Autocorrect is a tappable replacement, never a silent rewrite.
+        if (autocorrectEnabled) {
+            correctionEngine.suggest(needle)?.let { fixed -> scored.add(fixed to 8_000) }
+        }
+
+        // Next-word model: bounded bonus so predictions promote a word without
+        // overriding exact matches, completions or personal learned words.
+        predictor.predict(contextWords, needle, limit + 4).forEach { (word, value) ->
+            scored.add(word to (2_000 + value))
         }
 
         // One word can be reached by several aliases ("thik" and "theek" → ठीक).
