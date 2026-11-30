@@ -16,10 +16,11 @@
 <br>
 
 <p align="center">
-  <img src="docs/screenshots/keyboard-with-suggestions.png" alt="Termux Voice Keyboard showing the word suggestion strip" width="420">
+  <img src="docs/screenshots/keyboard-with-suggestions.png" alt="English word suggestions" width="360">
+  <img src="docs/screenshots/hinglish-to-hindi-suggestions.png" alt="Hinglish to Hindi suggestions" width="360">
 </p>
 
-<p align="center"><i>Typing <code>hel</code> → suggestions <b>hello</b> and <b>help</b> appear above the keys.</i></p>
+<p align="center"><i>Left: <code>hel</code> → <b>hello</b> / <b>help</b>. Right: <code>namaste</code> → <b>नमस्ते</b> — tap the Hindi word to insert it.</i></p>
 
 ---
 
@@ -41,6 +42,7 @@
   - [Phase 10 — On-device translation](#phase-10--on-device-translation)
   - [Phase 11 — Settings screen](#phase-11--settings-screen)
   - [Phase 12 — Auto-suggestions](#phase-12--auto-suggestions)
+    - [Step 12.6 — Hindi and Hinglish](#step-126--hindi-and-hinglish)
   - [Phase 13 — Build, install and device verification](#phase-13--build-install-and-device-verification)
 - [Architecture](#-architecture)
 - [Controls](#-controls)
@@ -68,7 +70,7 @@ No AndroidX, no Compose, no `KeyboardView`, no system restrictions. The micropho
 |---|---|
 | 🎙 **Voice typing** | Built-in `SpeechRecognizer`, partial results in a status strip; works in `TYPE_NULL` editors like Termux |
 | 🌐 **On-device translation** | ML Kit Translate, 11 languages (incl. Hindi and Hungarian), copy / insert / edit results |
-| 💡 **Word suggestions** | Up to 3 completions above the keys, learned words ranked higher, on/off toggle |
+| 💡 **Word suggestions** | English, हिंदी (Devanagari) and Hinglish; up to 3 completions, learned words ranked higher, on/off toggle |
 | 😊 **Emoji tray** | Scrollable grid, 176 emoji, tapping inserts without closing the tray |
 | 📋 **Clipboard** | One-tap paste into the focused app |
 | 🎞 **GIF button** | Opens GIPHY in the browser |
@@ -398,7 +400,7 @@ Settings live in three `SharedPreferences` files: `keyboard_haptics`, `keyboard_
 
 ### Phase 12 — Auto-suggestions
 
-This was the most recent feature and was added **additively** — no existing key behaviour was changed.
+This feature was added **additively** — no existing key behaviour was changed. It started English-only and was later extended to Hindi and Hinglish (see Step 12.6).
 
 #### Step 12.1 — A tiny engine (`SuggestionEngine.kt`)
 
@@ -408,15 +410,16 @@ A new file holds all suggestion logic. It has no dependencies beyond `android.co
 class SuggestionEngine(context: Context) {
     private val prefs = context.getSharedPreferences("keyboard_suggestions", MODE_PRIVATE)
     private val learned = mutableMapOf<String, Int>()   // word → times completed
-    private val commonWords: List<String> = COMMON_WORDS.trim()
-        .split(Regex("\\s+")).map { it.lowercase(Locale.ROOT) }.distinct()
+    private val commonWords = parseWords(COMMON_WORDS)  // English
+    private val hindiWords = parseWords(HINDI_WORDS)    // Devanagari
+    private val hinglish = HINGLISH_PAIRS               // roman → देवनागरी
 }
 ```
 
 Three operations:
 
 ```kotlin
-fun currentWord(textBeforeCursor: String): String   // trailing letters, lowercased
+fun currentWord(textBeforeCursor: String): String   // trailing word, lowercased
 fun learn(rawWord: String)                          // remember a completed word
 fun suggestions(prefix: String, limit: Int = 3)     // ranked prefix matches
 ```
@@ -500,6 +503,40 @@ The ⋮ menu toggles *Suggestions: On / Off*; the preference persists across res
 
 **Why this design:** no network call, no ML model download, no new dependency, and no change to the existing `commitText` path. In Termux's terminal editor Android often does not expose text before the cursor, so the strip simply stays hidden there — typing is unaffected.
 
+#### Step 12.6 — Hindi and Hinglish
+
+The engine was then extended from English-only to three dictionaries, still with no new dependency:
+
+| Dictionary | Contents | Used when |
+|---|---|---|
+| `COMMON_WORDS` | 1,191 distinct frequency-ordered English words | Latin prefix |
+| `HINDI_WORDS` | 328 Devanagari words | prefix contains Devanagari |
+| `HINGLISH_PAIRS` | 279 `roman=देवनागरी` pairs | Latin prefix |
+
+**Script detection.** `hasDevanagari(prefix)` switches to the Hindi dictionary. A Latin prefix checks both the English and Hinglish lists.
+
+**Devanagari is not just letters.** Matras (`ा ि ी ु ू ो ौ`) and the virama (`्`) are Unicode *marks*, not letters. `Char.isLetter()` would cut `नमस्ते` down to `नमस्` and `learn()` would reject it. A small helper accepts letters plus combining marks:
+
+```kotlin
+private fun isWordChar(c: Char): Boolean {
+    if (c.isLetter()) return true
+    val type = Character.getType(c)
+    return type == Character.NON_SPACING_MARK.toInt() ||
+        type == Character.COMBINING_SPACING_MARK.toInt() ||
+        type == Character.ENCLOSING_MARK.toInt()
+}
+```
+
+**Roman → Hindi.** For each Hinglish pair whose roman form matches the prefix, two candidates are produced: the roman completion and its Devanagari equivalent. The Devanagari candidate is only offered once the romanization is recognizable (exact match or 4+ letters), so a short prefix such as `ha` still shows ordinary English completions. Devanagari gets a `9_000` score bonus — above English/Hinglish, below personal learned words. Aliases mapping to the same Hindi word (`thik` and `theek` → `ठीक`) are de-duplicated by keeping the best score.
+
+**No new UI work.** The strip simply renders whatever strings the engine returns — Latin or Devanagari — so `CustomKeyboardService` needed **no changes** for this step. Tapping `नमस्ते` runs the same `deleteSurroundingText` + `commitText` path as any English suggestion.
+
+**Verified on device:**
+
+1. Typed `namaste` → suggestions **namaste** and **नमस्ते**; tapped the Hindi one → the field became `नमस्ते `.
+2. Deleted back to `नमस` → **नमस्ते** reappeared, proving Devanagari prefixes (with virama/matras) are parsed correctly.
+3. `hel` still gives **hello** / **help** — English behaviour is unchanged.
+
 ---
 
 ### Phase 13 — Build, install and device verification
@@ -523,15 +560,15 @@ flowchart TD
     A[User taps a key] --> B{CustomKeyboardService}
     B --> C[commitText / KeyEvent<br/>InputConnection]
     B --> D[HapticEngine.tap]
-    B --> E[SuggestionEngine<br/>refresh suggestions]
+    B --> E[SuggestionEngine<br/>English + हिंदी + Hinglish]
     E --> F[Suggestion strip<br/>up to 3 words]
     F -->|tap| G[deleteSurroundingText<br/>+ commitText + learn]
     B --> H{Panel}
     H -->|None| I[QWERTY / numeric keypad]
     H -->|Emoji| J[Emoji GridView]
-    H -->|Translate| K[ML Kit Translate\n+ typing field]
-    B --> L[SpeechRecognizer\nvoice → commitText]
-    M[MainActivity\nsettings] -->|SharedPreferences| B
+    H -->|Translate| K[ML Kit Translate<br/>+ typing field]
+    B --> L[SpeechRecognizer<br/>voice → commitText]
+    M[MainActivity<br/>settings] -->|SharedPreferences| B
 ```
 
 Data flow in one sentence: **one service reads preferences, one inflated view renders everything, and all text reaches the app through `InputConnection`.**
@@ -542,7 +579,7 @@ Data flow in one sentence: **one service reads preferences, one inflated view re
 
 | Area | Control | Behaviour |
 |---|---|---|
-| Suggestions | word strip | Tap a completion → replaces the partial word and adds a space |
+| Suggestions | word strip | Tap a completion → replaces the partial word and adds a space; Hindi words insert in Devanagari |
 | Toolbar | MIC | Tap to start/stop voice typing; red while listening |
 | Toolbar | 📋 | Paste clipboard into the focused field |
 | Toolbar | ☺ | Open/close the emoji tray |
@@ -569,7 +606,7 @@ TermuxKeyboard/
 │       ├── AndroidManifest.xml          # permissions, IME service, <queries>
 │       ├── java/com/amiitdev/termuxkeyboard/
 │       │   ├── CustomKeyboardService.kt # the IME: keys, panels, voice, suggestions
-│       │   ├── SuggestionEngine.kt      # on-device prefix + learned-word engine
+│       │   ├── SuggestionEngine.kt      # English + हिंदी + Hinglish prefix engine
 │       │   ├── HapticEngine.kt          # cached Vibrator, 3 strengths
 │       │   └── MainActivity.kt          # setup + preferences screen
 │       └── res/
@@ -598,7 +635,8 @@ TermuxKeyboard/
 | `commitText` for characters, `KeyEvent` for Ctrl/Alt/Enter/DEL | Terminal apps need real key codes for shortcuts and command execution |
 | Uppercase in text, not via shifted `KeyEvent` | Prevents symbols being transformed (`(` → `{`) |
 | One XML view | Theme/size changes are one re-inflate; no manual recolouring |
-| Suggestions are prefix + learned words | Deterministic, offline, zero added dependencies |
+| Suggestions are prefix + learned words, in three dictionaries | Deterministic, offline, zero added dependencies |
+| Devanagari marks count as word characters | Otherwise Hindi words with matras/viramas would be truncated and rejected |
 | Suggestions hidden for `TYPE_NULL`-style editors with no cursor text | No guessing — typing stays untouched |
 | `handler.postDelayed` refresh | Debounces backspace repeat and avoids UI jank |
 | `<queries>` for speech intents | Without it, Android 11+ hides recognition services |
@@ -614,7 +652,8 @@ TermuxKeyboard/
 | MIC does nothing | Grant `RECORD_AUDIO` from the app; some services also need internet |
 | "No speech recognition service" | Install/enable Google (or another) speech service; check `<queries>` |
 | Translation fails | First run downloads an on-device model — keep internet on for that download |
-| Suggestions never appear | Check ⋮ → *Suggestions: On*; they only show in normal QWERTY mode with letters before the cursor |
+| Suggestions never appear | Check ⋮ → *Suggestions: On*; they only show in normal QWERTY mode with a word prefix before the cursor |
+| Hindi suggestions missing | Type the romanization (`namaste`, `theek`, `kya`) and look for the Devanagari variant, or start a Devanagari prefix if another IME/paste produced one |
 | Theme/size changes not applied | They take effect the next time the keyboard opens (`setInputView` re-inflate) |
 | Build fails | Ensure `local.properties` points `sdk.dir` at your Android SDK, Java 17 is installed |
 

@@ -158,6 +158,320 @@ class SuggestionEngine(context: Context) {
             write xml year yellow yes yield zip zone
         
         """
+
+        /** Common Hindi words in Devanagari, ordered roughly by frequency. */
+        private const val HINDI_WORDS = """
+            है हैं था थी थे थीं हूँ हो होगा होगी होंगे होती होते होना होने होकर हुआ हुई हुए
+            क्या कैसे कहाँ कब क्यों कौन किस किसी कितना कितने कितनी
+            यह वह ये वे यहाँ वहाँ इधर उधर अब तब पहले बाद फिर अभी हमेशा कभी
+            नमस्ते धन्यवाद शुक्रिया ठीक अच्छा बुरा सही गलत बढ़िया बहुत थोड़ा थोड़ी
+            मैं तुम आप हम मेरा मेरी मेरे तुम्हारा तुम्हारी तुम्हारे आपका आपकी आपके
+            घर दफ्तर स्कूल कॉलेज दुकान बाज़ार सड़क रास्ता गाँव शहर देश दुनिया जगह समय
+            दिन रात सुबह शाम दोपहर रविवार सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार
+            जनवरी फरवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर
+            खाना पानी चाय कॉफी दूध ब्रेड चावल दाल सब्ज़ी फल सेब केला संतरा पिज़्ज़ा बर्गर
+            पैसा पैसे रुपया कीमत दाम बिल कार्ड बैंक वॉलेट भुगतान
+            काम करना करता करती करते कर रहा कर रही करेंगे किया
+            जाना आना देखना सुनना बोलना कहना लिखना पढ़ना समझना सोचना जानना भूलना याद
+            देना लेना खरीदना बेचना खोलना बंद शुरू रोकना चलना दौड़ना कूदना गिरना
+            बैठना उठना सोना जागना धोना साफ़ बनाना बनाया
+            माँ पिता बाप माता भाई बहन बेटा बेटी पति पत्नी दादा दादी नाना नानी चाचा चाची मामा मामी
+            दोस्त यार साथी लड़का लड़की बच्चा बच्ची बच्चे आदमी औरत स्त्री पुरुष लोग
+            डॉक्टर नर्स अध्यापक शिक्षक छात्र छात्रा इंजीनियर वकील ड्राइवर पायलट रसोइया मैनेजर
+            फ़ोन मोबाइल कंप्यूटर लैपटॉप कीबोर्ड स्क्रीन कैमरा प्रिंटर इंटरनेट
+            फ़ाइल फ़ोल्डर दस्तावेज़ तस्वीर फ़ोटो वीडियो संगीत गाना ऐप सॉफ़्टवेयर हार्डवेयर
+            कोड प्रोग्राम स्क्रिप्ट कमांड टर्मिनल शेल सर्वर डेटाबेस नेटवर्क पासवर्ड लॉगिन
+            यूज़र अकाउंट प्रोफ़ाइल सेटिंग मेन्यू बटन लिंक पेज वेबसाइट लेख
+            शब्द टेक्स्ट अक्षर अंक पंक्ति पैराग्राफ़ वाक्य भाषा अंग्रेज़ी हिंदी हंगेरियन
+            बड़ा छोटा लंबा ऊँचा नीचा तेज़ धीमा गर्म ठंडा नया पुराना साफ़ गंदा सुंदर
+            लाल नीला हरा पीला काला सफ़ेद सुनहरा चाँदी भूरा गुलाबी बैंगनी नारंगी
+            एक दो तीन चार पाँच छह सात आठ नौ दस ग्यारह बारह बीस सौ हज़ार लाख करोड़
+            चाहना चाहते चाहती पसंद मांगना विश्वास पता नाम ईमेल नंबर लोकेशन
+            कृपया क्षमा माफ़ी
+        """
+
+        /** romanized Hinglish = Devanagari equivalent, one pair per line. */
+        private const val HINGLISH_PAIRS = """
+            namaste=नमस्ते
+            dhanyavaad=धन्यवाद
+            dhanyavad=धन्यवाद
+            shukriya=शुक्रिया
+            theek=ठीक
+            thik=ठीक
+            accha=अच्छा
+            achha=अच्छा
+            sahi=सही
+            galat=गलत
+            badiya=बढ़िया
+            badhiya=बढ़िया
+            bura=बुरा
+            kaise=कैसे
+            kya=क्या
+            kahan=कहाँ
+            kahaan=कहाँ
+            kab=कब
+            kyun=क्यों
+            kyu=क्यों
+            kaun=कौन
+            kis=किस
+            kitna=कितना
+            kitne=कितने
+            hain=हैं
+            hai=है
+            ho=हो
+            hoga=होगा
+            hogee=होगी
+            tha=था
+            thi=थी
+            the=थे
+            hoon=हूँ
+            hoo=हूँ
+            han=हाँ
+            haan=हाँ
+            nahi=नहीं
+            nahin=नहीं
+            na=ना
+            ji=जी
+            bhai=भाई
+            bhaiya=भैया
+            didi=दीदी
+            mama=मामा
+            papa=पापा
+            mata=माता
+            pita=पिता
+            beta=बेटा
+            beti=बेटी
+            dost=दोस्त
+            yaar=यार
+            ladka=लड़का
+            ladki=लड़की
+            bacha=बच्चा
+            baccha=बच्चा
+            bacche=बच्चे
+            aurat=औरत
+            admi=आदमी
+            aadmi=आदमी
+            log=लोग
+            ghar=घर
+            dafatar=दफ्तर
+            school=स्कूल
+            college=कॉलेज
+            dukan=दुकान
+            bazaar=बाज़ार
+            road=रोड
+            rasta=रास्ता
+            gaon=गाँव
+            shahar=शहर
+            desh=देश
+            duniya=दुनिया
+            jagah=जगह
+            waqt=वक़्त
+            samay=समय
+            din=दिन
+            raat=रात
+            subah=सुबह
+            shaam=शाम
+            dopahar=दोपहर
+            aaj=आज
+            kal=कल
+            parso=परसो
+            hamesha=हमेशा
+            kabhi=कभी
+            abhi=अभी
+            ab=अब
+            phir=फिर
+            fir=फिर
+            pehle=पहले
+            baad=बाद
+            khana=खाना
+            pani=पानी
+            paani=पानी
+            chai=चाय
+            coffee=कॉफ़ी
+            doodh=दूध
+            bread=ब्रेड
+            chawal=चावल
+            dal=दाल
+            sabzi=सब्ज़ी
+            fal=फल
+            seb=सेब
+            kela=केला
+            santra=संतरा
+            pizza=पिज़्ज़ा
+            burger=बर्गर
+            paisa=पैसा
+            paise=पैसे
+            rupaya=रुपया
+            rupiya=रुपिया
+            keemat=कीमत
+            daam=दाम
+            bill=बिल
+            card=कार्ड
+            bank=बैंक
+            wallet=वॉलेट
+            payment=भुगतान
+            kaam=काम
+            kam=काम
+            karna=करना
+            kar=कर
+            karte=करते
+            karti=करती
+            karne=करने
+            karunga=करूँगा
+            kiya=किया
+            jana=जाना
+            ja=जा
+            jaate=जाते
+            jaati=जाती
+            aana=आना
+            aa=आ
+            aate=आते
+            aati=आती
+            aaya=आया
+            aayi=आई
+            dekhna=देखना
+            dekh=देख
+            dekha=देखा
+            sun=सुन
+            suna=सुना
+            bolna=बोलना
+            bol=बोल
+            bole=बोले
+            kaha=कहा
+            likhna=लिखना
+            likh=लिख
+            likha=लिखा
+            padhna=पढ़ना
+            padh=पढ़
+            padha=पढ़ा
+            samajh=समझ
+            samajhna=समझना
+            samjha=समझा
+            janna=जानना
+            jaan=जान
+            bhool=भूल
+            bhoolna=भूलना
+            yaad=याद
+            chahna=चाहना
+            chahte=चाहते
+            chahti=चाहती
+            pasand=पसंद
+            maangna=मांगना
+            dena=देना
+            de=दे
+            diya=दिया
+            lena=लेना
+            le=ले
+            liya=लिया
+            khareedna=खरीदना
+            khareed=खरीद
+            bechna=बेचना
+            bech=बेच
+            kholna=खोलना
+            kholo=खोलो
+            band=बंद
+            shuru=शुरू
+            rokna=रोकना
+            chalna=चलना
+            chal=चल
+            chala=चला
+            daudna=दौड़ना
+            koodna=कूदना
+            girna=गिरना
+            gira=गिरा
+            uthna=उठना
+            uth=उठ
+            baithna=बैठना
+            baith=बैठ
+            sona=सोना
+            so=सो
+            jagna=जागना
+            jag=जाग
+            dhona=धोना
+            saaf=साफ़
+            bana=बना
+            chota=छोटा
+            chhota=छोटा
+            bada=बड़ा
+            lamba=लंबा
+            uchha=ऊँचा
+            neeche=नीचे
+            upar=ऊपर
+            tej=तेज़
+            dhire=धीरे
+            garam=गर्म
+            thanda=ठंडा
+            naya=नया
+            purana=पुराना
+            sundar=सुंदर
+            safed=सफ़ेद
+            kala=काला
+            lal=लाल
+            neela=नीला
+            hara=हरा
+            peela=पीला
+            gulabi=गुलाबी
+            baingani=बैंगनी
+            narangi=नारंगी
+            chandi=चाँदी
+            ek=एक
+            do=दो
+            teen=तीन
+            char=चार
+            paanch=पाँच
+            chhah=छह
+            saat=सात
+            aath=आठ
+            nau=नौ
+            das=दस
+            gyarah=ग्यारह
+            baarah=बारह
+            bees=बीस
+            sau=सौ
+            hazaar=हज़ार
+            lakh=लाख
+            crore=करोड़
+            phone=फ़ोन
+            mobile=मोबाइल
+            computer=कंप्यूटर
+            keyboard=कीबोर्ड
+            screen=स्क्रीन
+            camera=कैमरा
+            printer=प्रिंटर
+            internet=इंटरनेट
+            wifi=वाई-फ़ाई
+            file=फ़ाइल
+            folder=फ़ोल्डर
+            photo=फ़ोटो
+            video=वीडियो
+            music=संगीत
+            gaana=गाना
+            app=ऐप
+            software=सॉफ़्टवेयर
+            code=कोड
+            program=प्रोग्राम
+            command=कमांड
+            terminal=टर्मिनल
+            shell=शेल
+            server=सर्वर
+            database=डेटाबेस
+            network=नेटवर्क
+            password=पासवर्ड
+            login=लॉगिन
+            user=यूज़र
+            account=अकाउंट
+            profile=प्रोफ़ाइल
+            settings=सेटिंग
+            menu=मेन्यू
+            button=बटन
+            link=लिंक
+            page=पेज
+            website=वेबसाइट
+            language=भाषा
+            angrezi=अंग्रेज़ी
+            hindi=हिंदी
+            hinglish=हिंग्लिश
+        """
     }
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -165,16 +479,28 @@ class SuggestionEngine(context: Context) {
     /** Words typed by the user; value = how many times they were completed. */
     private val learned = mutableMapOf<String, Int>()
 
-    /** Ordered roughly by frequency: earlier words rank higher. */
-    private val commonWords: List<String> = COMMON_WORDS
-        .trim()
+    private fun parseWords(source: String, minLength: Int = 2): List<String> = source.trim()
         .split(Regex("\\s+"))
-        .filter { it.length >= 2 }
+        .filter { it.length >= minLength }
         .map { it.lowercase(Locale.ROOT) }
         .distinct()
 
+    /** Ordered roughly by frequency: earlier words rank higher. */
+    private val commonWords: List<String> = parseWords(COMMON_WORDS)
+    private val hindiWords: List<String> = parseWords(HINDI_WORDS)
     private val rankByWord: Map<String, Int> =
         commonWords.withIndex().associate { (index, word) -> word to (commonWords.size - index) }
+    private val hindiRank: Map<String, Int> =
+        hindiWords.withIndex().associate { (index, word) -> word to (hindiWords.size - index) }
+
+    /** Romanized Hinglish → Devanagari, in frequency order. */
+    private val hinglish: List<Pair<String, String>> = HINGLISH_PAIRS.trim().lines().mapNotNull { line ->
+        val parts = line.split("=")
+        if (parts.size == 2) parts[0].trim().lowercase(Locale.ROOT) to parts[1].trim() else null
+    }
+    private val hinglishRank: Map<String, Int> =
+        hinglish.withIndex().associate { (index, pair) -> pair.first to (hinglish.size - index) }
+    private val hinglishToHindi: Map<String, String> = hinglish.toMap()
 
     var enabled: Boolean = prefs.getBoolean(KEY_ENABLED, true)
         private set
@@ -193,12 +519,27 @@ class SuggestionEngine(context: Context) {
     }
 
     /**
+     * A letter, or a combining mark (Devanagari matras and viramas are marks,
+     * not letters — without this, "नमस्ते" would be cut at "नमस्").
+     */
+    private fun isWordChar(c: Char): Boolean {
+        if (c.isLetter()) return true
+        val type = Character.getType(c)
+        return type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt() ||
+            type == Character.ENCLOSING_MARK.toInt()
+    }
+
+    private fun hasDevanagari(text: String): Boolean =
+        text.any { it.code in 0x0900..0x097F }
+
+    /**
      * Returns the unfinished word at the end of [textBeforeCursor], lowercased.
-     * Only letters count, so punctuation terminates a word.
+     * Works for Latin, Devanagari (including matras) and romanized Hinglish.
      */
     fun currentWord(textBeforeCursor: String): String {
         var start = textBeforeCursor.length
-        while (start > 0 && textBeforeCursor[start - 1].isLetter()) start--
+        while (start > 0 && isWordChar(textBeforeCursor[start - 1])) start--
         return textBeforeCursor.substring(start).lowercase(Locale.ROOT)
     }
 
@@ -208,10 +549,10 @@ class SuggestionEngine(context: Context) {
         return currentWord(before)
     }
 
-    /** Remembers a completed word. Ignore very short / non-letter tokens. */
+    /** Remembers a completed word, in any script. */
     fun learn(rawWord: String) {
         val word = rawWord.lowercase(Locale.ROOT).trim()
-        if (word.length < 2 || !word.all { it.isLetter() }) return
+        if (word.length < 2 || !word.all(::isWordChar)) return
         val next = (learned[word] ?: 0) + 1
         learned[word] = next
         prefs.edit().putInt(word, next).apply()
@@ -219,30 +560,63 @@ class SuggestionEngine(context: Context) {
 
     /**
      * Up to [limit] suggestions for [prefix], best first.
-     * The exact word is included when it is known, so tapping it just finishes the word.
+     *
+     * - Devanagari prefix → Hindi dictionary only.
+     * - Latin prefix → English + romanized Hinglish; when the typed romanization is
+     *   complete (or at least 4 letters), its Devanagari form is offered too, so
+     *   typing "namaste" can insert "नमस्ते" directly.
+     * - Personal words always outrank the built-in lists.
      */
     fun suggestions(prefix: String, limit: Int = 3): List<String> {
         val needle = prefix.lowercase(Locale.ROOT)
-        if (needle.isEmpty() || !needle.all { it.isLetter() }) return emptyList()
+        if (needle.isEmpty() || !needle.all(::isWordChar)) return emptyList()
 
-        val scored = ArrayList<Pair<String, Int>>(24)
+        val scored = ArrayList<Pair<String, Int>>(48)
 
-        rankByWord.forEach { (word, rank) ->
-            if (word.startsWith(needle)) {
-                scored.add(word to score(rank, word, needle, exact = word == needle))
+        if (hasDevanagari(needle)) {
+            hindiRank.forEach { (word, rank) ->
+                if (word.startsWith(needle)) {
+                    scored.add(word to score(rank, word, needle, exact = word == needle))
+                }
+            }
+        } else {
+            rankByWord.forEach { (word, rank) ->
+                if (word.startsWith(needle)) {
+                    scored.add(word to score(rank, word, needle, exact = word == needle))
+                }
+            }
+            hinglishRank.forEach { (roman, rank) ->
+                if (!roman.startsWith(needle)) return@forEach
+                scored.add(roman to score(rank, roman, needle, exact = roman == needle) - 200)
+                // Offer the Hindi word itself once the romanization is recognizable.
+                if (needle.length >= 4 || roman == needle) {
+                    hinglishToHindi[roman]?.let { hindi ->
+                        scored.add(hindi to (9_000 + rank - minOf(hindi.length, 12)))
+                    }
+                }
             }
         }
+
         learned.forEach { (word, count) ->
-            if (word.startsWith(needle) && !rankByWord.containsKey(word)) {
-                // Personal words outrank the built-in list.
+            if (word.startsWith(needle) && !rankByWord.containsKey(word) &&
+                !hindiRank.containsKey(word) && !hinglishRank.containsKey(word)
+            ) {
+                // Personal words outrank the built-in lists.
                 scored.add(word to (10_000 + minOf(count, 100) * 10 - word.length))
             }
         }
 
-        return scored
-            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.length })
+        // One word can be reached by several aliases ("thik" and "theek" → ठीक).
+        val best = LinkedHashMap<String, Int>()
+        scored.forEach { (word, value) ->
+            if ((best[word] ?: Int.MIN_VALUE) < value) best[word] = value
+        }
+
+        return best.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }
+                .thenBy { it.key.length })
             .take(limit)
-            .map { it.first }
+            .map { it.key }
     }
 
     private fun score(rank: Int, word: String, prefix: String, exact: Boolean): Int {
@@ -252,5 +626,4 @@ class SuggestionEngine(context: Context) {
         value -= minOf(word.length - prefix.length, 12)
         return value
     }
-
 }
