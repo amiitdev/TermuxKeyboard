@@ -69,7 +69,7 @@ No AndroidX, no Compose, no `KeyboardView`, no system restrictions. The micropho
 | 🎙 **Voice typing** | Built-in `SpeechRecognizer`, partial results in a status strip; works in `TYPE_NULL` editors like Termux |
 | 🌐 **On-device translation** | ML Kit Translate, 11 languages (incl. Hindi and Hungarian), copy / insert / edit results |
 | 💡 **Word suggestions** | Up to 3 completions above the keys, learned words ranked higher, on/off toggle |
-| 😊 **Emoji tray** | Scrollable grid, 190+ emoji, tapping inserts without closing the tray |
+| 😊 **Emoji tray** | Scrollable grid, 176 emoji, tapping inserts without closing the tray |
 | 📋 **Clipboard** | One-tap paste into the focused app |
 | 🎞 **GIF button** | Opens GIPHY in the browser |
 | ⌨️ **QWERTY + numeric** | `?123` toggle, full ASCII punctuation, real `KeyEvent` support for Ctrl/Alt shortcuts |
@@ -521,11 +521,11 @@ The code was exercised on an **iQOO I2305 (Android 16)** using ADB tap injection
 ```mermaid
 flowchart TD
     A[User taps a key] --> B{CustomKeyboardService}
-    B --> C[commitText / KeyEvent\nInputConnection]
+    B --> C[commitText / KeyEvent<br/>InputConnection]
     B --> D[HapticEngine.tap]
-    B --> E[SuggestionEngine\nrefresh suggestions]
-    E --> F[Suggestion strip\nup to 3 words]
-    F -->|tap| G[deleteSurroundingText\n+ commitText + learn]
+    B --> E[SuggestionEngine<br/>refresh suggestions]
+    E --> F[Suggestion strip<br/>up to 3 words]
+    F -->|tap| G[deleteSurroundingText<br/>+ commitText + learn]
     B --> H{Panel}
     H -->|None| I[QWERTY / numeric keypad]
     H -->|Emoji| J[Emoji GridView]
