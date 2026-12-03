@@ -107,14 +107,15 @@
 
     <style name="AppTheme" parent="KeyboardTheme.Amoled" />
 
-    <!-- Key size: 52dp tall (Google Keyboard measures 44dp on this screen). With the
-         Termux rows gone the board is only four key rows, so the keys can be this big
-         and the whole keyboard is still shorter than before (279dp). Every key spans
-         its whole grid cell, so there is no dead strip between neighbours; the 2dp
-         side gap is drawn by the inset background, so it is visual only. -->
+    <!-- Key size: the real height is recalculated at runtime in
+         CustomKeyboardService.applyResponsiveLayout() from the available window
+         width and height (see KbMetrics). These values are only the fallback used
+         before the first layout pass. Every key spans its whole grid cell, so there
+         is no dead strip between neighbours; the 2dp side gap is drawn by the inset
+         background, so it is visual only. -->
     <style name="KeyButton">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_height">46dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_marginStart">0dp</item>
         <item name="android:layout_marginEnd">0dp</item>
@@ -153,7 +154,7 @@
 
     <style name="ToolbarButton">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_height">44dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_marginStart">2dp</item>
         <item name="android:layout_marginEnd">2dp</item>

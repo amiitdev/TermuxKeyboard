@@ -535,11 +535,21 @@ class SuggestionEngine(context: Context) {
     /** Warm the model in the background so the first suggestion is not delayed. */
     fun warmUp() = predictor.ensureLoaded()
 
+    /**
+     * Snapshot of the text before the cursor. Must be taken on the main thread
+     * (InputConnection is a binder to the client app), then handed to the
+     * background suggestion worker so no extra binder call is needed there.
+     */
+    fun snapshot(inputConnection: android.view.inputmethod.InputConnection?): String =
+        inputConnection?.getTextBeforeCursor(MAX_LOOKBACK, 0)?.toString().orEmpty()
+
     /** Last one or two complete words before the cursor (for next-word context). */
-    fun recentWords(inputConnection: android.view.inputmethod.InputConnection?): List<String> {
-        val before = inputConnection?.getTextBeforeCursor(MAX_LOOKBACK, 0)?.toString().orEmpty()
-        return predictor.recentWords(before)
-    }
+    fun recentWords(inputConnection: android.view.inputmethod.InputConnection?): List<String> =
+        recentWords(snapshot(inputConnection))
+
+    /** Pure function variant used by the background worker. */
+    fun recentWords(textBeforeCursor: String): List<String> =
+        predictor.recentWords(textBeforeCursor)
 
     /**
      * A letter, or a combining mark (Devanagari matras and viramas are marks,

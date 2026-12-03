@@ -313,7 +313,7 @@
                     <LinearLayout
                         android:id="@+id/sizePreviewRow"
                         android:layout_width="match_parent"
-                        android:layout_height="52dp"
+                        android:layout_height="44dp"
                         android:orientation="horizontal">
 
                         <View
@@ -405,8 +405,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:max="28"
-                        android:progress="12"
+                        android:max="24"
+                        android:progress="8"
                         android:progressDrawable="@drawable/seek_track"
                         android:thumb="@drawable/seek_thumb" />
 
@@ -422,7 +422,7 @@
                         android:paddingTop="5dp"
                         android:paddingEnd="8dp"
                         android:paddingBottom="5dp"
-                        android:text="52 dp"
+                        android:text="44 dp"
                         android:textColor="?attr/kbdAccent"
                         android:textSize="11dp"
                         android:textStyle="bold" />
@@ -559,7 +559,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="26dp"
                     android:layout_marginTop="14dp"
-                    android:text="Intensity: Light"
+                    android:text="Intensity: Medium"
                     android:textColor="?attr/kbdTextSecondary"
                     android:textSize="11.5dp" />
 
@@ -569,9 +569,58 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="5dp"
                     android:max="2"
-                    android:progress="0"
+                    android:progress="1"
                     android:progressDrawable="@drawable/seek_track"
                     android:thumb="@drawable/seek_thumb" />
+            </LinearLayout>
+
+            <!-- Independent key-click sound -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="9dp"
+                android:background="@drawable/settings_card_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="26dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="&#9834;"
+                    android:textColor="?attr/kbdAccent"
+                    android:textSize="17dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Key click sound"
+                        android:textColor="?attr/kbdText"
+                        android:textSize="13.5dp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Short click on every key press"
+                        android:textColor="?attr/kbdTextSecondary"
+                        android:textSize="11dp" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switchKeySound"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:switchPadding="8dp"
+                    android:thumb="@drawable/switch_thumb"
+                    android:track="@drawable/switch_track" />
             </LinearLayout>
 
             <!-- On-device AI suggestions -->
@@ -684,6 +733,231 @@
                         android:thumb="@drawable/switch_thumb"
                         android:track="@drawable/switch_track" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Translation behavior -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:layout_marginTop="22dp"
+                android:letterSpacing="0.14"
+                android:text="TRANSLATION"
+                android:textColor="?attr/kbdAccent"
+                android:textSize="11dp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="9dp"
+                android:background="@drawable/settings_card_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="26dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="&#8594;"
+                    android:textColor="?attr/kbdAccent"
+                    android:textSize="17dp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Translation behavior"
+                        android:textColor="?attr/kbdText"
+                        android:textSize="13.5dp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Auto insert the result into the focused field"
+                        android:textColor="?attr/kbdTextSecondary"
+                        android:textSize="11dp" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/switchAutoInsert"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:switchPadding="8dp"
+                    android:thumb="@drawable/switch_thumb"
+                    android:track="@drawable/switch_track" />
+            </LinearLayout>
+
+            <!-- Universal AI Reply -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="3dp"
+                android:layout_marginTop="22dp"
+                android:letterSpacing="0.14"
+                android:text="UNIVERSAL AI REPLY"
+                android:textColor="?attr/kbdAccent"
+                android:textSize="11dp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="9dp"
+                android:background="@drawable/settings_card_bg"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="OpenCode Bridge"
+                        android:textColor="?attr/kbdText"
+                        android:textSize="13.5dp" />
+
+                    <Switch
+                        android:id="@+id/switchBridgeEnabled"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:switchPadding="8dp"
+                        android:thumb="@drawable/switch_thumb"
+                        android:track="@drawable/switch_track" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Use the phone-local bridge that powers AmiAI"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <Button
+                    android:id="@+id/btnAiAccessibility"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="12dp"
+                    android:text="ENABLE AI REPLY READER"
+                    android:textColor="?attr/kbdText"
+                    android:textSize="12dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Bridge URL"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <EditText
+                    android:id="@+id/editBridgeUrl"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="@drawable/settings_row_bg"
+                    android:inputType="textUri"
+                    android:padding="8dp"
+                    android:textColor="?attr/kbdText"
+                    android:textSize="12dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="BRIDGE_TOKEN (from Termux)"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <EditText
+                    android:id="@+id/editBridgeToken"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="@drawable/settings_row_bg"
+                    android:inputType="textPassword"
+                    android:padding="8dp"
+                    android:textColor="?attr/kbdText"
+                    android:textSize="12dp" />
+
+                <Button
+                    android:id="@+id/btnTestBridge"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="10dp"
+                    android:text="TEST BRIDGE"
+                    android:textColor="?attr/kbdText"
+                    android:textSize="12dp" />
+
+                <TextView
+                    android:id="@+id/bridgeTestStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Model"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <EditText
+                    android:id="@+id/editBridgeModel"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="@drawable/settings_row_bg"
+                    android:inputType="text"
+                    android:padding="8dp"
+                    android:textColor="?attr/kbdText"
+                    android:textSize="12dp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Reply style"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <Spinner
+                    android:id="@+id/spinnerAiStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:background="@drawable/settings_row_bg" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Custom instructions (optional)"
+                    android:textColor="?attr/kbdTextSecondary"
+                    android:textSize="11dp" />
+
+                <EditText
+                    android:id="@+id/editAiCustom"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:background="@drawable/settings_row_bg"
+                    android:gravity="top"
+                    android:inputType="textMultiLine"
+                    android:padding="8dp"
+                    android:textColor="?attr/kbdText"
+                    android:textSize="12dp" />
             </LinearLayout>
 
             <!-- Theme -->

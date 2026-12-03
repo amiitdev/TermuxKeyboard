@@ -6,9 +6,9 @@
     android:background="@drawable/keyboard_panel_bg"
     android:orientation="vertical"
     android:paddingStart="3dp"
-    android:paddingTop="5dp"
+    android:paddingTop="2dp"
     android:paddingEnd="3dp"
-    android:paddingBottom="4dp">
+    android:paddingBottom="3dp">
 
     <TextView
         android:id="@+id/voiceStatus"
@@ -27,10 +27,12 @@
         android:visibility="gone" />
 
     <!-- Word suggestions. Hidden until there is a partial word to complete. -->
+    <!-- Height is recalculated from the available window in CustomKeyboardService. -->
     <LinearLayout
         android:id="@+id/suggestionStrip"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="32dp"
+        android:baselineAligned="false"
         android:orientation="horizontal"
         android:visibility="gone">
 
@@ -61,6 +63,7 @@
         android:id="@+id/toolbarRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
         <Button
@@ -97,6 +100,12 @@
             style="@style/ToolbarButton"
             android:text="&#25991;A"
             android:textSize="12dp" />
+
+        <Button
+            android:id="@+id/toolAiReply"
+            style="@style/ToolbarButton"
+            android:text="AI"
+            android:textSize="11dp" />
 
         <Button
             android:id="@+id/toolSettings"
@@ -330,9 +339,10 @@
                 android:orientation="vertical">
 
             <LinearLayout
+                android:id="@+id/rowQ"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <Button android:id="@+id/keyQ" style="@style/KeyButton" android:text="q" />
@@ -348,9 +358,10 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/rowA"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <View
@@ -375,9 +386,10 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/rowZ"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <Button
@@ -398,7 +410,7 @@
                 <Button
                     android:id="@+id/keyBackspace"
                     style="@style/KeyButton"
-                    android:layout_weight="1.5"
+                    android:layout_weight="1.6"
                     android:text="&#9003;"
                     android:textSize="17dp" />
             </LinearLayout>
@@ -412,9 +424,10 @@
             android:visibility="gone">
 
             <LinearLayout
+                android:id="@+id/numRow1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <Button android:id="@+id/keyN1" style="@style/KeyButton" android:text="1" />
@@ -430,9 +443,10 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/numRow2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <Button android:id="@+id/keyNTilde" style="@style/KeyButton" android:text="~" />
@@ -448,9 +462,10 @@
             </LinearLayout>
 
             <LinearLayout
+                android:id="@+id/numRow3"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
                 <Button android:id="@+id/keyNAt" style="@style/KeyButton" android:text="&#64;" />
@@ -466,28 +481,31 @@
             </LinearLayout>
 
             <!-- Completes ASCII punctuation and keeps a delete key available here:
-                 the QWERTY backspace is hidden while numeric mode is showing. -->
+                 the QWERTY backspace is hidden while numeric mode is showing.
+                 Symbols are slightly narrower so the row still spans exactly ten
+                 letter-key widths and every column lines up with QWERTY. -->
             <LinearLayout
+                android:id="@+id/numRow4"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal">
 
-                <Button android:id="@+id/keyNBang" style="@style/KeyButton" android:text="&#33;" />
-                <Button android:id="@+id/keyNQuestion" style="@style/KeyButton" android:text="&#63;" />
-                <Button android:id="@+id/keyNColon" style="@style/KeyButton" android:text=":" />
-                <Button android:id="@+id/keyNSemicolon" style="@style/KeyButton" android:text=";" />
-                <Button android:id="@+id/keyNApos" style="@style/KeyButton" android:text="'" />
-                <Button android:id="@+id/keyNQuote" style="@style/KeyButton" android:text="&quot;" />
-                <Button android:id="@+id/keyNSlash" style="@style/KeyButton" android:text="/" />
-                <Button android:id="@+id/keyNBackslash" style="@style/KeyButton" android:text="\" />
-                <Button android:id="@+id/keyNLess" style="@style/KeyButton" android:text="&lt;" />
-                <Button android:id="@+id/keyNGreater" style="@style/KeyButton" android:text="&gt;" />
+                <Button android:id="@+id/keyNBang" style="@style/KeyButton" android:layout_weight="0.86" android:text="&#33;" />
+                <Button android:id="@+id/keyNQuestion" style="@style/KeyButton" android:layout_weight="0.86" android:text="&#63;" />
+                <Button android:id="@+id/keyNColon" style="@style/KeyButton" android:layout_weight="0.86" android:text=":" />
+                <Button android:id="@+id/keyNSemicolon" style="@style/KeyButton" android:layout_weight="0.86" android:text=";" />
+                <Button android:id="@+id/keyNApos" style="@style/KeyButton" android:layout_weight="0.86" android:text="'" />
+                <Button android:id="@+id/keyNQuote" style="@style/KeyButton" android:layout_weight="0.86" android:text="&quot;" />
+                <Button android:id="@+id/keyNSlash" style="@style/KeyButton" android:layout_weight="0.86" android:text="/" />
+                <Button android:id="@+id/keyNBackslash" style="@style/KeyButton" android:layout_weight="0.86" android:text="\" />
+                <Button android:id="@+id/keyNLess" style="@style/KeyButton" android:layout_weight="0.86" android:text="&lt;" />
+                <Button android:id="@+id/keyNGreater" style="@style/KeyButton" android:layout_weight="0.86" android:text="&gt;" />
 
                 <Button
                     android:id="@+id/keyNBackspace"
                     style="@style/KeyButton"
-                    android:layout_weight="1.3"
+                    android:layout_weight="1.4"
                     android:text="&#9003;"
                     android:textSize="17dp" />
             </LinearLayout>
@@ -495,15 +513,16 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/rowAction"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:baselineAligned="false"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/keyNumeric"
                 style="@style/KeyButton"
-                android:layout_weight="1.2"
+                android:layout_weight="1.4"
                 android:background="@drawable/key_toggle_bg_inset"
                 android:text="\?123"
                 android:textSize="10dp" />
@@ -516,7 +535,7 @@
             <Button
                 android:id="@+id/keySpace"
                 style="@style/KeyButton"
-                android:layout_weight="6"
+                android:layout_weight="4.2"
                 android:text="SPACE"
                 android:textColor="?attr/kbdTextSecondary"
                 android:textSize="11dp" />
@@ -529,7 +548,7 @@
             <Button
                 android:id="@+id/keyEnter"
                 style="@style/KeyButton.Accent"
-                android:layout_weight="1.3"
+                android:layout_weight="1.4"
                 android:text="&#8629;"
                 android:textSize="16dp" />
 
@@ -540,6 +559,67 @@
                 android:textColor="?attr/kbdTextSecondary"
                 android:textSize="11dp" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Fallback manual context entry for UNIVERSAL AI REPLY -->
+    <LinearLayout
+        android:id="@+id/aiPanel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/aiClose"
+                style="@style/KeyButton.Accent"
+                android:layout_weight="1.3"
+                android:text="ABC"
+                android:textSize="11dp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="4"
+                android:gravity="center"
+                android:text="UNIVERSAL AI REPLY"
+                android:textColor="?attr/kbdAccent"
+                android:textSize="12dp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/aiContextInput"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:background="?attr/kbdSurface"
+            android:gravity="top"
+            android:hint="Paste or type the message to reply to"
+            android:padding="8dp"
+            android:textColor="?attr/kbdText"
+            android:textColorHint="?attr/kbdTextSecondary"
+            android:textSize="13dp" />
+
+        <TextView
+            android:id="@+id/aiStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:textColor="?attr/kbdTextSecondary"
+            android:textSize="11dp" />
+
+        <Button
+            android:id="@+id/aiAsk"
+            style="@style/KeyButton.Accent"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="ASK AI"
+            android:textSize="12dp" />
     </LinearLayout>
 
     <!-- Emoji panel replaces the keyboard instead of adding height to it -->

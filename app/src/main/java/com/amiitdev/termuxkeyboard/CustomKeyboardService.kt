@@ -8,9 +8,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +28,8 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -39,11 +43,15 @@ import android.widget.ImageButton
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import android.util.Log
+import android.util.SparseArray
 import android.view.ContextThemeWrapper
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Native, dependency-free IME. One inflated XML view, instant startup.
@@ -71,7 +79,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     private var capsLock = false
     private var lastShiftTap = 0L
 
-    private enum class Panel { NONE, EMOJI, TRANSLATE }
+    private enum class Panel { NONE, EMOJI, TRANSLATE, AI }
 
     private var numericMode = false
     private var panel = Panel.NONE
@@ -79,6 +87,25 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     private var translateResultShown = false
 
     private lateinit var haptics: HapticEngine
+    private lateinit var keySounds: KeySoundEngine
+
+    /** All key views are looked up once; no findViewById on the typing path. */
+    private val viewCache = SparseArray<View>()
+
+    /** Suggestion/learning work runs here so it can never block character insertion. */
+    private val backgroundWork: ExecutorService =
+        Executors.newSingleThreadExecutor { Thread(it, "kb-background") }
+    private var suggestionSeq = 0
+    /** Set by separator keys; consumed by the worker that already has the text snapshot. */
+    private var pendingSeparatorLearn = false
+
+    /** Ignore post-destroy tasks instead of crashing on a rejected execution. */
+    private fun runInBackground(task: Runnable) {
+        try {
+            backgroundWork.execute(task)
+        } catch (_: Exception) {
+        }
+    }
 
     // On-device translation state
     private val translators = mutableMapOf<String, Translator>()
@@ -89,6 +116,64 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     private lateinit var sourceSpinner: android.widget.Spinner
     private lateinit var targetSpinner: android.widget.Spinner
     private var translatedResult = ""
+
+    // UNIVERSAL AI REPLY state
+    private lateinit var aiContextInput: EditText
+    private lateinit var aiStatus: TextView
+    private var aiRequestId = 0
+    private var aiConnection: InputConnection? = null
+    private var aiPackage: String? = null
+    private var aiFieldId = 0
+    private var aiInputType = 0
+    private var pendingAiReply = ""
+
+    /**
+     * Identity of the input field that started the current translation. ML Kit
+     * callbacks are asynchronous, so a result must be checked against these before
+     * it is allowed to touch an InputConnection.
+     */
+    private var translationRequestId = 0
+    private var translationIc: InputConnection? = null
+    private var translationPackage: String? = null
+    private var translationFieldId = 0
+    private var translationInputType = 0
+    private var translationAutoInserted = false
+
+    /** Cancel anything in flight; call when the field, panel or app changes. */
+    private fun invalidatePendingTranslation() {
+        translationRequestId++
+        translationIc = null
+        translationAutoInserted = false
+    }
+
+    /** True only while the AI request's original field is still active. */
+    private fun aiTargetStillValid(ic: InputConnection?, requestId: Int): Boolean {
+        if (requestId != aiRequestId || ic == null) return false
+        val current = currentInputConnection ?: return false
+        if (current !== ic) return false
+        val info = currentInputEditorInfo ?: return false
+        return info.packageName == aiPackage &&
+            info.fieldId == aiFieldId &&
+            info.inputType == aiInputType
+    }
+
+    private fun setAiStatus(text: String) {
+        aiStatus.text = text
+        aiStatus.visibility =
+            if (text.isEmpty() || compactPanels) View.GONE else View.VISIBLE
+    }
+
+    /** True only while the original field is still the active input target. */
+    private fun translationTargetStillValid(ic: InputConnection?, requestId: Int): Boolean {
+        if (requestId != translationRequestId || translationAutoInserted) return false
+        if (ic == null) return false
+        val current = currentInputConnection ?: return false
+        if (current !== ic) return false
+        val info = currentInputEditorInfo ?: return false
+        return info.packageName == translationPackage &&
+            info.fieldId == translationFieldId &&
+            info.inputType == translationInputType
+    }
 
     private val themePrefs by lazy { getSharedPreferences("keyboard_theme", Context.MODE_PRIVATE) }
     private var appliedTheme = -1
@@ -171,6 +256,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     override fun onCreate() {
         super.onCreate()
         haptics = HapticEngine(this)
+        keySounds = KeySoundEngine(this)
         suggestionEngine = SuggestionEngine(this)
         // Load the tiny n-gram model off the main thread so typing stays responsive.
         Thread { suggestionEngine.warmUp() }.start()
@@ -182,26 +268,31 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     }
 
     override fun onCreateInputView(): View {
+        Log.i("KBTRACE", "createInputView")
         appliedTheme = themeRes()
         val themedContext = ContextThemeWrapper(this, appliedTheme)
         val view = LayoutInflater.from(themedContext).inflate(R.layout.keyboard_view, null)
         root = view
+        cacheViews(view)
         micButton = view.findViewById<ImageButton>(R.id.keyMic)
         voiceStatus = view.findViewById(R.id.voiceStatus)
         bindKeys()
         setupEmojiGrid()
         setupTranslationViews()
         setupSuggestionStrip()
-        applyKeyboardSize(view)
+        setupAiViews()
+        applyResponsiveLayout(view, 0)
+        watchWindowInsets(view)
         applyMode()
         setMicTint()
         return view
     }
 
-    /** Applies the Settings sliders to the keypad keys only; toolbar and action row stay fixed. */
+    /** Applies the settings sliders to the keypad keys only; toolbar and action row stay fixed. */
     private fun applyKeyboardSize(view: View) {
         val prefs = getSharedPreferences("keyboard_size", Context.MODE_PRIVATE)
-        val heightDp = prefs.getInt("key_height_dp", 52).coerceIn(40, 68)
+        val heightDp = prefs.getInt("key_height_dp", DEFAULT_KEY_HEIGHT_DP)
+            .coerceIn(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP)
         val widthPct = prefs.getInt("keyboard_width_pct", 100).coerceIn(70, 100)
         appliedHeight = heightDp
         appliedWidth = widthPct
@@ -222,10 +313,292 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         keypad.setPadding(side, keypad.paddingTop, side, keypad.paddingBottom)
     }
 
+    // -------------------------------------------------- responsive geometry
+    //
+    // Nothing here uses a fixed dp height. Key width comes from the width the IME
+    // actually has (a ten-column row always fills it), key height is derived from
+    // that width and then capped by a height budget, so the board can never clip
+    // on a short window (landscape, small screens, split screen). Toolbar height,
+    // suggestion strip, row gaps and the navigation-bar inset are sized
+    // independently, because they are what made the old board so tall.
+
+    private data class KbMetrics(
+        val keyPx: Int,
+        val numericKeyPx: Int,
+        val toolbarPx: Int,
+        val suggestionPx: Int,
+        val gapPx: Int,
+        val emojiGridPx: Int,
+        val showSuggestions: Boolean,
+        val widthPct: Int
+    )
+
+    private var metrics: KbMetrics? = null
+    private var appliedBottomInset = -1
+    /** True while the short landscape layout is in use for the big panels. */
+    private var compactPanels = false
+
+    private fun dp(value: Float): Int =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    /** Display size in dp; rotation, split screen and density changes are honoured. */
+    @Suppress("DEPRECATION")
+    private fun windowSizeDp(): Pair<Float, Float> {
+        val dm = resources.displayMetrics
+        val density = if (dm.density > 0f) dm.density else 1f
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                val bounds = wm.currentWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    return bounds.width() / density to bounds.height() / density
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return dm.widthPixels / density to dm.heightPixels / density
+    }
+
+    private fun computeMetrics(bottomInsetPx: Int): KbMetrics {
+        val density = resources.displayMetrics.density.let { if (it > 0f) it else 1f }
+        val (winWidthDp, winHeightDp) = windowSizeDp()
+        val portrait = winHeightDp >= winWidthDp
+
+        val prefs = getSharedPreferences("keyboard_size", Context.MODE_PRIVATE)
+        val prefKeyDp = prefs.getInt("key_height_dp", DEFAULT_KEY_HEIGHT_DP)
+            .coerceIn(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP)
+        val widthPct = prefs.getInt("keyboard_width_pct", 100).coerceIn(70, 100)
+
+        val gapDp = if (portrait) 4f else 3f
+        val toolbarDp = if (portrait) 44f else 40f
+        val suggestionDp = if (portrait) 32f else 28f
+        val paddingDp = 2f + 3f              // root top + bottom padding
+        val insetDp = bottomInsetPx / density
+
+        // Four key rows means four gaps (toolbar->q, q->a, a->z, z->action); a
+        // visible suggestion strip adds its own height and one more gap.
+        fun chromeDp(withSuggestions: Boolean): Float =
+            paddingDp + insetDp + toolbarDp + 4 * gapDp +
+                (if (withSuggestions) suggestionDp + gapDp else 0f)
+
+        // Height that keeps a 30dp-wide key from looking like a rail, and the
+        // share of the window the whole board is allowed to occupy.
+        val byWidthDp = winWidthDp * widthPct / 100f / 10f * 1.35f
+        val budgetDp = if (portrait) {
+            minOf(winHeightDp * 0.40f, 300f)
+        } else {
+            minOf(winHeightDp * 0.66f, 240f)
+        }
+        val floorDp = if (portrait) 38f else 30f
+
+        var showSuggestions = true
+        var keyDp = minOf(prefKeyDp.toFloat(), byWidthDp, (budgetDp - chromeDp(true)) / 4f)
+        if (keyDp < floorDp) {
+            // The strip is the first thing to give up space on a short window.
+            showSuggestions = false
+            keyDp = minOf(prefKeyDp.toFloat(), byWidthDp, (budgetDp - chromeDp(false)) / 4f)
+        }
+        // Landscape panels (translator, AI) share the window with the keys.
+        if (!portrait && panel != Panel.NONE) keyDp = minOf(keyDp, 24f)
+        keyDp = keyDp.coerceIn(floorDp, MAX_KEY_HEIGHT_DP.toFloat())
+
+        // Symbol mode has four rows plus the action row; shrink each row so the
+        // total matches QWERTY and the board never jumps taller.
+        val numericKeyDp = ((3f * keyDp - gapDp) / 4f).coerceAtLeast(24f)
+        // The emoji tray replaces the keys, so it is sized to exactly the same
+        // height as the key block: switching to emoji never makes the board jump.
+        val emojiGridDp = (4f * keyDp + 4f * gapDp - 57f).coerceIn(110f, 240f)
+
+        return KbMetrics(
+            keyPx = dp(keyDp),
+            numericKeyPx = dp(numericKeyDp),
+            toolbarPx = dp(toolbarDp),
+            suggestionPx = dp(suggestionDp),
+            gapPx = dp(gapDp),
+            emojiGridPx = dp(emojiGridDp),
+            showSuggestions = showSuggestions,
+            widthPct = widthPct
+        )
+    }
+
+    /**
+     * Re-measures the whole board from the current window. Safe to call as often
+     * as needed (rotation, density change, inset change, panel change): it only
+     * touches layout parameters, so panel state and suggestions survive.
+     */
+    private fun applyResponsiveLayout(view: View, bottomInsetPx: Int) {
+        appliedBottomInset = bottomInsetPx
+        val m = computeMetrics(bottomInsetPx)
+        Log.i("KBTRACE", "layout win=${windowSizeDp()} inset=$bottomInsetPx key=${m.keyPx} width=${m.widthPct}")
+        metrics = m
+        val prefs = getSharedPreferences("keyboard_size", Context.MODE_PRIVATE)
+        appliedHeight = prefs.getInt("key_height_dp", DEFAULT_KEY_HEIGHT_DP)
+            .coerceIn(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP)
+        appliedWidth = m.widthPct
+
+        view.setPadding(dp(3f), dp(2f), dp(3f), dp(3f) + bottomInsetPx)
+
+        // Only the key grid is narrowed by the width setting; the toolbar stays
+        // full width. Applying it here keeps every key row aligned with the
+        // bottom action row.
+        val side = (resources.displayMetrics.widthPixels * (100 - m.widthPct) / 200)
+        view.findViewById<View>(R.id.keyboardContent).setPadding(side, 0, side, 0)
+
+        val toolbar = view.findViewById<ViewGroup>(R.id.toolbarRow)
+        toolbar.layoutParams.height = m.toolbarPx
+        fillChildren(toolbar)
+
+        val strip = view.findViewById<ViewGroup>(R.id.suggestionStrip)
+        strip.layoutParams.height = m.suggestionPx
+        (strip.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = m.gapPx
+        fillChildren(strip)
+
+        setRow(view, R.id.rowQ, m.keyPx, m.gapPx)
+        setRow(view, R.id.rowA, m.keyPx, m.gapPx)
+        setRow(view, R.id.rowZ, m.keyPx, m.gapPx)
+        setRow(view, R.id.rowAction, m.keyPx, m.gapPx)
+        setRow(view, R.id.numRow1, m.numericKeyPx, m.gapPx)
+        setRow(view, R.id.numRow2, m.numericKeyPx, m.gapPx)
+        setRow(view, R.id.numRow3, m.numericKeyPx, m.gapPx)
+        setRow(view, R.id.numRow4, m.numericKeyPx, m.gapPx)
+
+        // The emoji tray replaces the keys, so it gets the same height budget.
+        view.findViewById<View>(R.id.emojiGrid).layoutParams.height = m.emojiGridPx
+
+        val (winW, winH) = windowSizeDp()
+        applyPanelMetrics(view, winH >= winW)
+
+        view.requestLayout()
+    }
+
+    /**
+     * Landscape cannot fit the full-height translator / AI panels plus four key
+     * rows, so those panels get compact rows on a short window. Nothing is
+     * hidden: every control keeps its touch target.
+     */
+    private fun applyPanelMetrics(view: View, portrait: Boolean) {
+        compactPanels = !portrait
+        Log.i("KBTRACE", "panelMetrics portrait=$portrait status=${view.findViewById<View>(R.id.translateStatus)?.visibility}")
+        val rowPx = dp(if (portrait) 44f else 30f)
+        val inputPx = dp(if (portrait) 48f else 34f)
+        val gapPx = dp(if (portrait) 6f else 3f)
+        val panels = intArrayOf(R.id.translationPanel, R.id.aiPanel)
+        panels.forEach { panelId ->
+            val panel = view.findViewById<ViewGroup>(panelId) ?: return@forEach
+            val stack = ArrayDeque<View>()
+            for (i in 0 until panel.childCount) stack.add(panel.getChildAt(i))
+            while (stack.isNotEmpty()) {
+                val node = stack.removeLast()
+                if (node is EditText) {
+                    if (node.layoutParams.height != inputPx) node.layoutParams.height = inputPx
+                } else if (node is Button || node is android.widget.Spinner) {
+                    if (node.layoutParams.height != rowPx) node.layoutParams.height = rowPx
+                }
+                if (node.id == R.id.translateStatus || node.id == R.id.aiStatus) {
+                    node.visibility = if (portrait) View.VISIBLE else View.GONE
+                }
+                val lp = node.layoutParams
+                if (lp is ViewGroup.MarginLayoutParams &&
+                    lp.topMargin in dp(3f)..dp(6f) && lp.topMargin != gapPx
+                ) {
+                    lp.topMargin = gapPx
+                    node.layoutParams = lp
+                }
+                if (node is ViewGroup) {
+                    for (i in 0 until node.childCount) stack.add(node.getChildAt(i))
+                }
+            }
+        }
+    }
+
+    /** Buttons fill their row exactly; non-button children (dividers) keep their size. */
+    private fun fillChildren(group: ViewGroup) {
+        val fill = ViewGroup.LayoutParams.MATCH_PARENT
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is Button || child is ImageButton) {
+                if (child.layoutParams.height != fill) child.layoutParams.height = fill
+            }
+        }
+    }
+
+    private fun setRow(view: View, id: Int, heightPx: Int, gapPx: Int) {
+        val row = view.findViewById<ViewGroup>(id) ?: return
+        val params = row.layoutParams as ViewGroup.MarginLayoutParams
+        if (params.height != heightPx || params.topMargin != gapPx) {
+            params.height = heightPx
+            params.topMargin = gapPx
+            row.layoutParams = params
+        }
+        fillChildren(row)
+    }
+
+    /**
+     * The IME window is drawn edge to edge, so the navigation / gesture area has
+     * to be reserved by the keyboard itself. The inset is only applied when the
+     * window really reaches the bottom of the display; when the platform already
+     * placed the IME above the navigation bar nothing is added (no double padding).
+     */
+    private fun displayBottomInsetPx(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
+        return try {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            wm.currentWindowMetrics.windowInsets.getInsets(
+                WindowInsets.Type.navigationBars() or
+                    WindowInsets.Type.mandatorySystemGestures()
+            ).bottom
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private fun currentBottomInset(view: View): Int {
+        if (view.height == 0) return 0
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        val displayBottom = resources.displayMetrics.heightPixels
+        // Not touching the bottom of the display: the platform already reserved
+        // the navigation bar, nothing to add.
+        if (loc[1] + view.height < displayBottom - 2) return 0
+        val reported = displayBottomInsetPx()
+        if (reported > 0) return reported
+        // Gesture navigation does not expose its handle as a window inset on every
+        // device (it reports zero here), so keep a thin strip free for it. In
+        // landscape the handle sits on a side edge, not under the keyboard.
+        val (winW, winH) = windowSizeDp()
+        return if (winH >= winW) dp(GESTURE_STRIP_DP) else 0
+    }
+
+    /**
+     * Watches the laid-out window and re-measures whenever the reserved bottom
+     * inset changes (navigation mode switch, rotation, multi-window resize).
+     */
+    private fun watchWindowInsets(view: View) {
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.height == 0) return@addOnLayoutChangeListener
+            val inset = currentBottomInset(v)
+            if (inset != appliedBottomInset) applyResponsiveLayout(v, inset)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        Log.i("KBTRACE", "configChanged win=${windowSizeDp()}")
+        // Rotation / display-size change: re-measure in place instead of rebuilding,
+        // so the open panel and the suggestion state are kept.
+        root?.let { applyResponsiveLayout(it, currentBottomInset(it)) }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        Log.i("KBTRACE", "startInputView restarting=$restarting panel=$panel win=${windowSizeDp()}")
+        invalidatePendingTranslation()
+        aiRequestId++
+        pendingAiReply = ""
+        haptics.refreshSystemSetting()
         val sizePrefs = getSharedPreferences("keyboard_size", Context.MODE_PRIVATE)
-        val height = sizePrefs.getInt("key_height_dp", 52).coerceIn(40, 68)
+        val height = sizePrefs.getInt("key_height_dp", DEFAULT_KEY_HEIGHT_DP)
+            .coerceIn(MIN_KEY_HEIGHT_DP, MAX_KEY_HEIGHT_DP)
         val width = sizePrefs.getInt("keyboard_width_pct", 100).coerceIn(70, 100)
         if (themeRes() != appliedTheme || height != appliedHeight || width != appliedWidth) {
             setInputView(onCreateInputView())
@@ -241,6 +614,9 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         stopDeleteRepeat()
+        invalidatePendingTranslation()
+        aiRequestId++
+        pendingAiReply = ""
         if (listening) {
             listening = false
             try {
@@ -249,6 +625,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
             }
         }
         resetVoiceUi()
+        suggestionSeq++
         suggestionWords = emptyList()
         updateSuggestionUi()
         super.onFinishInputView(finishingInput)
@@ -256,7 +633,12 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
     override fun onDestroy() {
         stopDeleteRepeat()
+        invalidatePendingTranslation()
+        aiRequestId++
+        pendingAiReply = ""
         handler.removeCallbacksAndMessages(null)
+        backgroundWork.shutdownNow()
+        keySounds.release()
         try {
             recognizer?.destroy()
         } catch (_: Exception) {
@@ -267,50 +649,81 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
     // ------------------------------------------------------------------ keys
 
-    private fun btn(id: Int): Button = root!!.findViewById(id)
+    /** Index every view with an ID once, so key handling is a single map lookup. */
+    private fun cacheViews(v: View) {
+        if (v.id != View.NO_ID) viewCache.put(v.id, v)
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) cacheViews(v.getChildAt(i))
+        }
+    }
 
-    private fun view(id: Int): View = root!!.findViewById(id)
+    private fun btn(id: Int): Button = viewCache.get(id) as Button
+
+    private fun view(id: Int): View = viewCache.get(id)
+
+    /**
+     * Commit on ACTION_DOWN: the character is inserted the instant the finger lands,
+     * not when it lifts. Feedback runs *after* the commit so it can never add latency.
+     * ACTION_UP / CANCEL only clear the pressed state — the action is never repeated.
+     */
+    private fun installKey(
+        v: View,
+        kind: HapticEngine.Kind = HapticEngine.Kind.NORMAL,
+        action: (View) -> Unit
+    ) {
+        // Accessibility (TalkBack) activation path. Touch never reaches this listener:
+        // the OnTouchListener below consumes ACTION_UP, so there is no duplicate input.
+        v.setOnClickListener { action(v) }
+        v.setOnTouchListener { target, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    target.isPressed = true
+                    action(target)
+                    haptics.tap(kind)
+                    keySounds.play()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    target.isPressed = false
+                    true
+                }
+                else -> true // ACTION_MOVE / secondary pointers: keep the gesture, no new input
+            }
+        }
+    }
 
     private fun bindKeys() {
         (letterKeys + symbolKeys + numericKeys).forEach { (id, ch) ->
-            btn(id).setOnClickListener { typeText(ch) }
+            installKey(btn(id)) { typeText(ch) }
         }
-        btn(R.id.keySpace).setOnClickListener { typeText(" ") }
-        btn(R.id.keyShift).setOnClickListener { onShiftTap() }
+        installKey(btn(R.id.keySpace)) { typeText(" ") }
+        installKey(btn(R.id.keyShift), HapticEngine.Kind.SPECIAL) { onShiftTap() }
 
         // Termux executes a command on a raw ENTER key event. While the translator's
         // field is being edited, the same key inserts a line break in that field.
-        btn(R.id.keyEnter).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.STRONG)
+        installKey(btn(R.id.keyEnter), HapticEngine.Kind.STRONG) {
             if (typingInTranslator()) insertIntoTranslator("\n")
             else sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
         setupBackspace()
 
         // Utility toolbar.
-        micButton?.setOnClickListener { toggleListening() }
-        btn(R.id.toolGrid).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.SPECIAL)
-            showMoreMenu(it)
-        }
-        btn(R.id.toolMore).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.SPECIAL)
-            showMoreMenu(it)
-        }
-        btn(R.id.toolClipboard).setOnClickListener { pasteClipboard() }
-        btn(R.id.toolEmoji).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.SPECIAL)
+        micButton?.let { installKey(it, HapticEngine.Kind.SPECIAL) { toggleListening() } }
+        installKey(btn(R.id.toolGrid), HapticEngine.Kind.SPECIAL) { showMoreMenu(it) }
+        installKey(btn(R.id.toolMore), HapticEngine.Kind.SPECIAL) { showMoreMenu(it) }
+        installKey(btn(R.id.toolClipboard), HapticEngine.Kind.SPECIAL) { pasteClipboard() }
+        installKey(btn(R.id.toolEmoji), HapticEngine.Kind.SPECIAL) {
             panel = if (panel == Panel.EMOJI) Panel.NONE else Panel.EMOJI
             applyMode()
         }
-        btn(R.id.emojiClose).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.SPECIAL)
+        installKey(btn(R.id.emojiClose), HapticEngine.Kind.SPECIAL) {
             panel = Panel.NONE
             applyMode()
         }
-        btn(R.id.toolGif).setOnClickListener { openUrl("https://giphy.com") }
-        btn(R.id.toolTranslate).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.SPECIAL)
+        installKey(btn(R.id.toolGif), HapticEngine.Kind.SPECIAL) {
+            openUrl("https://giphy.com")
+        }
+        installKey(btn(R.id.toolTranslate), HapticEngine.Kind.SPECIAL) {
             if (panel == Panel.TRANSLATE) {
                 panel = Panel.NONE
             } else {
@@ -320,15 +733,16 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
             applyMode()
             if (panel == Panel.TRANSLATE) prefillTranslationInput()
         }
-        btn(R.id.toolSettings).setOnClickListener { openSettings() }
-        btn(R.id.keyNumeric).setOnClickListener {
-            haptics.tap(HapticEngine.Kind.SPECIAL)
+        installKey(btn(R.id.toolAiReply), HapticEngine.Kind.SPECIAL) { aiReply() }
+        installKey(btn(R.id.toolSettings), HapticEngine.Kind.SPECIAL) { openSettings() }
+        installKey(btn(R.id.keyNumeric), HapticEngine.Kind.SPECIAL) {
             numericMode = !numericMode
             applyMode()
         }
-        btn(R.id.keyDismiss).setOnClickListener { hideKeyboard() }
+        installKey(btn(R.id.keyDismiss), HapticEngine.Kind.SPECIAL) { hideKeyboard() }
 
         bindTranslationButtons()
+        bindAiButtons()
     }
 
     /** Scrollable emoji tray: selecting an emoji inserts it and keeps the tray open. */
@@ -353,6 +767,8 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         }
         grid.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
             currentInputConnection?.commitText(emojiValues[position], 1)
+            haptics.tap(HapticEngine.Kind.NORMAL)
+            keySounds.play()
         }
     }
 
@@ -363,8 +779,30 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         suggestionButtons[1] = root!!.findViewById(R.id.suggestion2)
         suggestionButtons[2] = root!!.findViewById(R.id.suggestion3)
         suggestionButtons.forEachIndexed { index, button ->
-            button?.setOnClickListener {
-                suggestionWords.getOrNull(index)?.let(::applySuggestion)
+            button?.let { b ->
+                installKey(b) { suggestionWords.getOrNull(index)?.let(::applySuggestion) }
+            }
+        }
+    }
+
+    private fun setupAiViews() {
+        aiContextInput = root!!.findViewById(R.id.aiContextInput)
+        aiStatus = root!!.findViewById(R.id.aiStatus)
+    }
+
+    private fun bindAiButtons() {
+        btn(R.id.aiClose).setOnClickListener {
+            haptics.tap(HapticEngine.Kind.SPECIAL)
+            panel = Panel.NONE
+            applyMode()
+        }
+        btn(R.id.aiAsk).setOnClickListener {
+            haptics.tap(HapticEngine.Kind.STRONG)
+            val text = aiContextInput.text.toString().trim()
+            if (text.isEmpty()) {
+                setAiStatus("Type or paste a message first")
+            } else {
+                startAiGeneration("[USER selected context]\n$text", "manual-context")
             }
         }
     }
@@ -392,6 +830,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
         val clearResult = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, v: View?, p: Int, id: Long) {
+                invalidatePendingTranslation()
                 translatedResult = ""
                 translateResultView.text = ""
                 updateLanguageLabel()
@@ -445,6 +884,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         }
         btn(R.id.translateEdit).setOnClickListener {
             haptics.tap(HapticEngine.Kind.SPECIAL)
+            invalidatePendingTranslation()
             translateResultShown = false
             applyMode()
             translateInput.requestFocus()
@@ -466,6 +906,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
     private fun closeTranslator() {
         haptics.tap(HapticEngine.Kind.SPECIAL)
+        invalidatePendingTranslation()
         panel = Panel.NONE
         translateResultShown = false
         applyMode()
@@ -487,8 +928,10 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     }
 
     private fun setTranslateStatus(text: String) {
+        Log.i("KBTRACE", "setStatus '$text' compact=$compactPanels")
         translateStatus.text = text
-        translateStatus.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+        translateStatus.visibility =
+            if (text.isEmpty() || compactPanels) View.GONE else View.VISIBLE
     }
 
     @Suppress("DEPRECATION")
@@ -505,6 +948,22 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
             return
         }
 
+        // Invalidate any earlier request and capture the exact field that initiated
+        // this one. Every asynchronous callback is checked against this identity.
+        val requestId = ++translationRequestId
+        translationAutoInserted = false
+        val targetIc = currentInputConnection
+        translationIc = targetIc
+        val info = currentInputEditorInfo
+        translationPackage = info?.packageName
+        translationFieldId = info?.fieldId ?: 0
+        translationInputType = info?.inputType ?: 0
+        val autoInsert = getSharedPreferences(TranslationSettings.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(
+                TranslationSettings.KEY_AUTO_INSERT,
+                TranslationSettings.DEFAULT_AUTO_INSERT
+            )
+
         translatedResult = ""
         translateResultView.text = ""
         val key = "$source-$target"
@@ -519,22 +978,76 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         setTranslateStatus("Preparing on-device model\u2026")
         translator.downloadModelIfNeeded()
             .addOnSuccessListener {
+                if (requestId != translationRequestId) return@addOnSuccessListener
                 setTranslateStatus("Translating on device\u2026")
                 translator.translate(text)
                     .addOnSuccessListener { result ->
-                        translatedResult = result
-                        translateResultView.text = result
-                        translateResultShown = true
-                        applyMode()
-                        setTranslateStatus("Done \u2014 copy, insert or edit the text")
+                        if (requestId != translationRequestId) return@addOnSuccessListener
+                        onTranslationResult(requestId, autoInsert, targetIc, result)
                     }
                     .addOnFailureListener { e ->
+                        if (requestId != translationRequestId) return@addOnFailureListener
                         setTranslateStatus("Translation failed: ${e.message}")
                     }
             }
             .addOnFailureListener { e ->
+                if (requestId != translationRequestId) return@addOnFailureListener
                 setTranslateStatus("Model download failed: ${e.message}")
             }
+    }
+
+    /**
+     * Handles a completed, non-stale result: insert into the field that initiated the
+     * request (Auto Insert) or keep the result visible for COPY / INSERT / EDIT.
+     */
+    private fun onTranslationResult(
+        requestId: Int,
+        autoInsert: Boolean,
+        targetIc: InputConnection?,
+        result: String
+    ) {
+        if (requestId != translationRequestId || translationAutoInserted) return
+        if (result.isBlank()) {
+            translatedResult = ""
+            translateResultView.text = ""
+            setTranslateStatus("Translation returned no text")
+            return
+        }
+        // Keep the full result even when auto-insert is not possible, so it can
+        // still be copied or inserted manually.
+        translatedResult = result
+        translateResultView.text = result
+        translateResultShown = true
+
+        if (!autoInsert) {
+            applyMode()
+            setTranslateStatus("Done \u2014 copy, insert or edit the text")
+            return
+        }
+        if (targetIc == null) {
+            applyMode()
+            setTranslateStatus("No input field focused \u2014 translation kept for copying")
+            return
+        }
+        if (!translationTargetStillValid(targetIc, requestId)) {
+            applyMode()
+            setTranslateStatus("Input field changed \u2014 translation kept for copying")
+            return
+        }
+        try {
+            val selected = targetIc.getSelectedText(0)?.toString().orEmpty()
+            // Insert at the cursor; only an explicit selection is replaced. Text
+            // before and after the cursor is never cleared or overwritten.
+            targetIc.commitText(result, if (selected.isEmpty()) 1 else selected.length)
+            translationAutoInserted = true
+            panel = Panel.NONE
+            translateResultShown = false
+            applyMode()
+            setTranslateStatus("")
+        } catch (e: Exception) {
+            applyMode()
+            setTranslateStatus("Could not insert translation: ${e.message}")
+        }
     }
 
     private fun copyTranslation() {
@@ -559,22 +1072,177 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         setTranslateStatus("Inserted into the app")
     }
 
+    // ------------------------------------------------------ universal AI reply
+
+    private fun aiPrefs() = getSharedPreferences(AiReplySettings.PREFS, Context.MODE_PRIVATE)
+
+    /** One tap: extract context, generate through the existing bridge, insert. */
+    private fun aiReply() {
+        if (pendingAiReply.isNotEmpty()) {
+            insertAiReply(pendingAiReply, aiRequestId, aiConnection)
+            return
+        }
+        if (!aiPrefs().getBoolean(AiReplySettings.KEY_ENABLED, AiReplySettings.DEFAULT_ENABLED)) {
+            Toast.makeText(this, "OpenCode Bridge is off — enable it in keyboard settings",
+                Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val service = UniversalAiReplyService.instance
+        val extracted = try {
+            service?.extractConversation()
+        } catch (_: Exception) {
+            null
+        }
+        val incoming = extracted?.lastIncoming
+        if (incoming != null) {
+            val sb = StringBuilder()
+            extracted.messages.forEach { m ->
+                val who = if (m.incoming) m.sender?.let { "$it: " }.orEmpty() else "You: "
+                sb.append(if (m.incoming) "[INCOMING] " else "[OUTGOING] ")
+                    .append(who).append(m.text).append('\n')
+            }
+            startAiGeneration(sb.toString(), "conversation in ${extracted.packageName}")
+            return
+        }
+
+        // Fallback 1: text the user selected in the current app.
+        val selected = try {
+            currentInputConnection?.getSelectedText(0)?.toString()?.trim().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        if (!selected.isNullOrEmpty()) {
+            startAiGeneration("[SELECTED TEXT]\n$selected", "selected text in the focused app")
+            return
+        }
+
+        // Fallback 2: explicit manual context. Never invent message content.
+        panel = Panel.AI
+        applyMode()
+        aiContextInput.requestFocus()
+        setAiStatus(if (service == null)
+            "Enable the UNIVERSAL AI REPLY reader in keyboard Settings"
+        else
+            "No accessible conversation found — paste the message below")
+    }
+
+    private fun startAiGeneration(contextText: String, source: String) {
+        val prefs = aiPrefs()
+        if (!prefs.getBoolean(AiReplySettings.KEY_ENABLED, AiReplySettings.DEFAULT_ENABLED)) {
+            Toast.makeText(this, "OpenCode Bridge is off", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val requestId = ++aiRequestId
+        aiConnection = currentInputConnection
+        val info = currentInputEditorInfo
+        aiPackage = info?.packageName
+        aiFieldId = info?.fieldId ?: 0
+        aiInputType = info?.inputType ?: 0
+
+        if (aiConnection == null) {
+            setAiStatus("No input field is focused")
+            Toast.makeText(this, "No input field is focused", Toast.LENGTH_SHORT).show()
+            return
+        }
+        setAiStatus("Generating reply with OpenCode Bridge\u2026")
+        Toast.makeText(this, "Generating AI reply\u2026", Toast.LENGTH_SHORT).show()
+
+        val url = prefs.getString(AiReplySettings.KEY_BRIDGE_URL, AiReplySettings.DEFAULT_URL)
+            .orEmpty()
+        val token = prefs.getString(AiReplySettings.KEY_BRIDGE_TOKEN, "").orEmpty()
+        val model = prefs.getString(AiReplySettings.KEY_MODEL, AiReplySettings.DEFAULT_MODEL)
+            .orEmpty()
+        val style = when (prefs.getInt(AiReplySettings.KEY_STYLE, AiReplySettings.DEFAULT_STYLE)) {
+            1 -> "professional and concise"
+            2 -> "friendly and warm"
+            3 -> "very short (1-2 sentences)"
+            4 -> "detailed and helpful"
+            else -> "casual and natural"
+        }
+        val custom = prefs.getString(AiReplySettings.KEY_CUSTOM, AiReplySettings.DEFAULT_CUSTOM)
+            .orEmpty()
+        val system = "You are UNIVERSAL AI REPLY, a writing assistant inside an Android " +
+            "keyboard. Write the message the user should send next. Match the language " +
+            "and tone of the incoming message. Be $style. " +
+            "Never claim to know anything outside the supplied context. " +
+            "Output only the reply text — no quotes, no labels, no explanation." +
+            if (custom.isBlank()) "" else " Extra instructions: $custom"
+        val user = "Source: $source\nConversation context (may be partial):\n$contextText\n\nReply now:"
+        val conversationId = "ai-reply:$aiPackage:$aiFieldId"
+
+        runInBackground {
+            try {
+                val reply = OpenCodeBridgeClient.generate(
+                    url, token, model, system, user, conversationId
+                )
+                handler.post { onAiGenerated(requestId, reply) }
+            } catch (e: Exception) {
+                handler.post {
+                    if (requestId == aiRequestId) {
+                        setAiStatus("AI failed: ${e.message}")
+                        Toast.makeText(this, "AI failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onAiGenerated(requestId: Int, reply: String) {
+        if (requestId != aiRequestId || reply.isBlank()) return
+        UniversalAiReplyService.rememberReply(reply) // don't treat our reply as a new message
+        if (aiTargetStillValid(aiConnection, requestId)) {
+            insertAiReply(reply, requestId, aiConnection)
+        } else {
+            pendingAiReply = reply
+            panel = Panel.NONE
+            applyMode()
+            Toast.makeText(this, "Reply ready — tap AI again to insert", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun insertAiReply(reply: String, requestId: Int, ic: InputConnection?) {
+        if (!aiTargetStillValid(ic, requestId)) {
+            pendingAiReply = reply
+            Toast.makeText(this, "Original field changed — reply kept for manual insert",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val selected = ic!!.getSelectedText(0)?.toString().orEmpty()
+            // Insert at cursor / replace only an explicit selection. Draft text is preserved.
+            ic.commitText(reply, if (selected.isEmpty()) 1 else selected.length)
+            pendingAiReply = ""
+            panel = Panel.NONE
+            applyMode()
+            setAiStatus("")
+        } catch (e: Exception) {
+            pendingAiReply = reply
+            Toast.makeText(this, "Could not insert reply: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun typeText(base: String) {
-        haptics.tap(HapticEngine.Kind.NORMAL)
         val text = if (shiftOn && base.length == 1 && base[0].isLetter()) {
             base.uppercase(Locale.ROOT)
         } else {
             base
         }
-        // While the translator's field is open the same keys edit that field instead.
+        // While a keyboard-owned field is open the same keys edit that field instead.
         if (typingInTranslator()) {
             insertIntoTranslator(text)
             if (shiftOn && !capsLock) setShift(false)
             return
         }
+        if (typingInAi()) {
+            insertIntoAi(text)
+            if (shiftOn && !capsLock) setShift(false)
+            return
+        }
         val ic = currentInputConnection ?: return
-        // A word ending on a separator is the one worth remembering.
-        if (base.length == 1 && !base[0].isLetter()) learnCurrentWord(ic)
+
+        // The commit happens FIRST. Everything below is optional and can never
+        // hold up the character the user is typing.
         val meta = metaState()
         val code = keyCodes[base]
         // SHIFT is applied by uppercasing the text above. Sending a shifted KeyEvent
@@ -585,14 +1253,42 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         } else {
             ic.commitText(text, 1)
         }
+
         // One-shot SHIFT releases after a letter; caps lock (double tap) stays on.
         if (shiftOn && !capsLock) setShift(false)
+        // A word ending on a separator is the one worth remembering. The worker
+        // reuses its snapshot for this, so no extra binder call happens here.
+        if (base.length == 1 && !base[0].isLetter()) pendingSeparatorLearn = true
         scheduleSuggestionRefresh()
     }
 
     /** True while the translator's text field is the thing being typed into. */
     private fun typingInTranslator(): Boolean =
         panel == Panel.TRANSLATE && !translateResultShown
+
+    /** True while the AI Reply manual-context field is being typed into. */
+    private fun typingInAi(): Boolean = panel == Panel.AI
+
+    private fun insertIntoAi(text: String) {
+        val et = aiContextInput
+        val start = minOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        val end = maxOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        et.text.replace(start, end, text)
+        et.setSelection((start + text.length).coerceAtMost(et.text.length))
+    }
+
+    private fun deleteInAi() {
+        val et = aiContextInput
+        val start = minOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        val end = maxOf(et.selectionStart, et.selectionEnd).coerceAtLeast(0)
+        if (start != end) {
+            et.text.delete(start, end)
+            et.setSelection(start.coerceAtMost(et.text.length))
+        } else if (start > 0) {
+            et.text.delete(start - 1, start)
+            et.setSelection(start - 1)
+        }
+    }
 
     private fun insertIntoTranslator(text: String) {
         val et = translateInput
@@ -617,7 +1313,6 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
 
     /** Single tap = one-shot SHIFT, double tap = caps lock for continuous capitals. */
     private fun onShiftTap() {
-        haptics.tap(HapticEngine.Kind.SPECIAL)
         val now = SystemClock.uptimeMillis()
         if (now - lastShiftTap <= 350L) {
             capsLock = !capsLock
@@ -645,7 +1340,9 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     private fun updateShiftUi() {
         btn(R.id.keyShift).isSelected = shiftOn || capsLock
         letterKeys.forEach { (id, ch) ->
-            btn(id).text = if (shiftOn) ch.uppercase(Locale.ROOT) else ch
+            val b = btn(id)
+            val label = if (shiftOn) ch.uppercase(Locale.ROOT) else ch
+            if (b.text.toString() != label) b.text = label
         }
     }
 
@@ -656,81 +1353,114 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         // The keyboard stays on screen while the translator field is being typed into,
         // so the same keys (and DEL) work there. Result view / emoji tray replace it.
         view(R.id.keyboardContent).visibility =
-            if (panel == Panel.NONE || typing) View.VISIBLE else View.GONE
+            if (panel == Panel.NONE || typing || panel == Panel.AI) View.VISIBLE else View.GONE
         view(R.id.emojiPanel).visibility = if (panel == Panel.EMOJI) View.VISIBLE else View.GONE
         view(R.id.translationPanel).visibility =
             if (panel == Panel.TRANSLATE) View.VISIBLE else View.GONE
+        view(R.id.aiPanel).visibility = if (panel == Panel.AI) View.VISIBLE else View.GONE
         view(R.id.translateTypingBlock).visibility = if (typing) View.VISIBLE else View.GONE
         view(R.id.translateResultBlock).visibility =
             if (panel == Panel.TRANSLATE && translateResultShown) View.VISIBLE else View.GONE
 
         btn(R.id.toolEmoji).isSelected = panel == Panel.EMOJI
         btn(R.id.toolTranslate).isSelected = panel == Panel.TRANSLATE
+        btn(R.id.toolAiReply).isSelected = panel == Panel.AI
         btn(R.id.keyNumeric).apply {
             text = if (numericMode) "ABC" else "?123"
             isSelected = numericMode
         }
+        suggestionSeq++ // discard results computed for the previous mode
         updateSuggestionUi()
+        // A panel changes how much height the keys may use in landscape.
+        root?.let { applyResponsiveLayout(it, appliedBottomInset.coerceAtLeast(0)) }
     }
 
     // ------------------------------------------------------------- suggestions
 
-    private val suggestionRefresh = Runnable { refreshSuggestions() }
+    private val suggestionRefresh = Runnable { startSuggestionRefresh() }
 
     /** Debounced because backspace repeats fire many times per second. */
     private fun scheduleSuggestionRefresh() {
         handler.removeCallbacks(suggestionRefresh)
-        handler.postDelayed(suggestionRefresh, 40L)
+        handler.postDelayed(suggestionRefresh, 24L)
     }
 
-    private fun refreshSuggestions() {
-        if (!suggestionEngine.enabled || panel != Panel.NONE || numericMode) {
-            if (suggestionWords.isNotEmpty()) {
-                suggestionWords = emptyList()
-                updateSuggestionUi()
-            }
+    /** Invalidate in-flight results and hide the strip after a panel/mode change. */
+    private fun cancelSuggestions() {
+        suggestionSeq++
+        if (suggestionWords.isNotEmpty()) {
+            suggestionWords = emptyList()
+            updateSuggestionUi()
+        }
+    }
+
+    /**
+     * Only the InputConnection snapshot is taken on the main thread. Dictionary
+     * scan, n-gram ranking and sorting run on the background worker, and only the
+     * three resulting strings are posted back to the UI.
+     */
+    private fun startSuggestionRefresh() {
+        if (!suggestionEngine.enabled || panel != Panel.NONE || numericMode ||
+            typingInTranslator()
+        ) {
+            pendingSeparatorLearn = false
+            cancelSuggestions()
             return
         }
-        val ic = currentInputConnection
-        val prefix = suggestionEngine.currentWord(ic)
-        val contextWords = suggestionEngine.recentWords(ic)
-        val words = suggestionEngine.suggestions(prefix, suggestionButtons.size, contextWords)
-        if (words != suggestionWords) {
-            suggestionWords = words
-            suggestionButtons.forEachIndexed { index, button ->
-                val word = words.getOrNull(index).orEmpty()
-                button?.text = word
-                button?.visibility = if (word.isEmpty()) View.GONE else View.VISIBLE
+        val ic = currentInputConnection ?: return
+        val before = suggestionEngine.snapshot(ic)
+        val seq = ++suggestionSeq
+        val learnSeparator = pendingSeparatorLearn
+        pendingSeparatorLearn = false
+        runInBackground {
+            val prefix = suggestionEngine.currentWord(before)
+            val contextWords = suggestionEngine.recentWords(before)
+            if (learnSeparator && prefix.isEmpty() && contextWords.isNotEmpty()) {
+                suggestionEngine.learn(contextWords.last(), contextWords.dropLast(1))
             }
-            updateSuggestionUi()
+            val words = suggestionEngine.suggestions(prefix, suggestionButtons.size, contextWords)
+            handler.post {
+                if (seq != suggestionSeq) return@post // stale result during fast typing
+                if (words != suggestionWords) {
+                    suggestionWords = words
+                    suggestionButtons.forEachIndexed { index, button ->
+                        val word = words.getOrNull(index).orEmpty()
+                        button?.text = word
+                        button?.visibility = if (word.isEmpty()) View.GONE else View.VISIBLE
+                    }
+                    updateSuggestionUi()
+                }
+            }
         }
     }
 
     private fun updateSuggestionUi() {
         val show = suggestionEngine.enabled && suggestionWords.isNotEmpty() &&
-            panel == Panel.NONE && !numericMode && !typingInTranslator()
+            panel == Panel.NONE && !numericMode && !typingInTranslator() &&
+            metrics?.showSuggestions != false
         suggestionStrip?.visibility = if (show) View.VISIBLE else View.GONE
     }
 
-    private fun learnCurrentWord(ic: InputConnection) {
-        val word = suggestionEngine.currentWord(ic)
-        if (word.length >= 2) suggestionEngine.learn(word, suggestionEngine.recentWords(ic))
+    /** Learning includes SharedPreferences writes, so it runs off the UI thread. */
+    private fun learnInBackground(word: String, context: List<String>) {
+        runInBackground { suggestionEngine.learn(word, context) }
     }
 
     /** Replaces the half-typed word with the picked completion, plus a space. */
     private fun applySuggestion(word: String) {
-        haptics.tap(HapticEngine.Kind.NORMAL)
         val ic = currentInputConnection ?: return
+        val before = suggestionEngine.snapshot(ic)
         val selected = ic.getSelectedText(0)?.toString().orEmpty()
-        val contextWords = suggestionEngine.recentWords(ic)
+        val partial = suggestionEngine.currentWord(before)
+        // Commit first; learning is deferred so it cannot delay the replacement.
         if (selected.isEmpty()) {
-            val partial = suggestionEngine.currentWord(ic)
             if (partial.isNotEmpty()) ic.deleteSurroundingText(partial.length, 0)
             ic.commitText("$word ", 1)
         } else {
             ic.commitText(word, 1)
         }
-        suggestionEngine.learn(word, contextWords)
+        suggestionSeq++ // discard any refresh computed before the replacement
+        learnInBackground(word, suggestionEngine.recentWords(before))
         suggestionWords = emptyList()
         suggestionButtons.forEach {
             it?.text = ""
@@ -765,13 +1495,16 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         // QWERTY hides its backspace in numeric mode, so the numeric panel has its own.
         // Both use the same tap-and-hold repeat logic.
         listOf(R.id.keyBackspace, R.id.keyNBackspace).forEach { id ->
-            btn(id).setOnTouchListener { v, event ->
+            val key = btn(id)
+            key.setOnClickListener { deleteOnce() } // TalkBack path; touch consumes ACTION_UP
+            key.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        haptics.tap(HapticEngine.Kind.SPECIAL)
-                        deleteOnce()
-                        scheduleDeleteRepeat()
                         v.isPressed = true
+                        deleteOnce() // one deletion immediately, on touch-down
+                        haptics.tap(HapticEngine.Kind.SPECIAL)
+                        keySounds.play()
+                        scheduleDeleteRepeat()
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -779,7 +1512,7 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
                         v.isPressed = false
                         true
                     }
-                    else -> false
+                    else -> true // keep receiving UP; secondary pointers add no input
                 }
             }
         }
@@ -788,6 +1521,10 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     private fun deleteOnce() {
         if (typingInTranslator()) {
             deleteInTranslator()
+            return
+        }
+        if (typingInAi()) {
+            deleteInAi()
             return
         }
         val ic = currentInputConnection ?: return
@@ -819,7 +1556,6 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     // ------------------------------------------------------------- utilities
 
     private fun pasteClipboard() {
-        haptics.tap(HapticEngine.Kind.SPECIAL)
         val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
         val text = clip?.getItemAt(0)?.text?.toString()
         if (text.isNullOrEmpty()) {
@@ -861,14 +1597,14 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
                 if (suggestionEngine.enabled) "Suggestions: On" else "Suggestions: Off"
             ).setOnMenuItemClickListener {
                 suggestionEngine.setEnabled(!suggestionEngine.enabled)
-                refreshSuggestions()
+                scheduleSuggestionRefresh()
                 true
             }
             popup.menu.add(
                 if (suggestionEngine.nextWordEnabled) "AI predictions: On" else "AI predictions: Off"
             ).setOnMenuItemClickListener {
                 suggestionEngine.nextWordEnabled = !suggestionEngine.nextWordEnabled
-                refreshSuggestions()
+                scheduleSuggestionRefresh()
                 true
             }
             popup.show()
@@ -909,7 +1645,6 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
     // ------------------------------------------------------------------ voice
 
     private fun toggleListening() {
-        haptics.tap(HapticEngine.Kind.STRONG)
         if (listening) stopListening() else startListening()
     }
 
@@ -1033,5 +1768,14 @@ class CustomKeyboardService : InputMethodService(), RecognitionListener {
         SpeechRecognizer.ERROR_SERVER -> "Speech server error"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected"
         else -> "Speech error $error"
+    }
+
+    private companion object {
+        /** Preferred key height on a 360dp-wide phone; the real height is fitted. */
+        const val DEFAULT_KEY_HEIGHT_DP = 44
+        const val MIN_KEY_HEIGHT_DP = 36
+        const val MAX_KEY_HEIGHT_DP = 60
+        /** Height kept free above the display edge for the gesture handle. */
+        const val GESTURE_STRIP_DP = 14f
     }
 }

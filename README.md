@@ -47,6 +47,7 @@
     - [Step 12.6 — Hindi and Hinglish](#step-126--hindi-and-hinglish)
   - [Phase 13 — Build, install and device verification](#phase-13--build-install-and-device-verification)
   - [Phase 14 — On-device AI: next words and autocorrect](#phase-14--on-device-ai-next-words-and-autocorrect)
+  - [Phase 15 — Universal AI Reply (OpenCode Bridge)](#phase-15--universal-ai-reply-opencode-bridge)
 - [Architecture](#-architecture)
 - [Controls](#-controls)
 - [Project structure](#-project-structure)
@@ -64,10 +65,10 @@
 - Release page with notes: [latest release](https://github.com/amiitdev/TermuxKeyboard/releases/latest)
 - Committed copy in the repo: [`apk/TermuxKeyboard-debug.apk`](apk/TermuxKeyboard-debug.apk)
 - Direct raw URL: `https://raw.githubusercontent.com/amiitdev/TermuxKeyboard/main/apk/TermuxKeyboard-debug.apk`
-- SHA-256: `3058ffe90832432ba3c3ebb05161867a94852ab4a8db5ba91d0a2e5eed422197`
-- Size: ~65 MB · `versionName 1.2.0` (`versionCode 3`) · `minSdk 26` (Android 8+) · debug-signed
+- SHA-256: `7e185d4d4b162de3b4b925886f83954a8c900d6c7e88897f271cd5f0cd33b3bd`
+- Size: ~65 MB · `versionName 1.3.0` (`versionCode 4`) · `minSdk 26` (Android 8+) · debug-signed
 
-> It is a **debug-signed** APK, so Android will ask you to allow installation from unknown sources. It includes the English/हिंदी/Hinglish suggestion engine, voice typing and on-device translation. To build your own signed release instead, follow [Quick start](#-quick-start).
+> It is a **debug-signed** APK, so Android will ask you to allow installation from unknown sources. It includes the English/हिंदी/Hinglish suggestion engine, voice typing, on-device translation, on-device word prediction/autocorrect and the optional **UNIVERSAL AI REPLY** bridge. To build your own signed release instead, follow [Quick start](#-quick-start).
 
 ### New in v1.1.0 — colorful launcher icon
 
@@ -100,18 +101,22 @@ No AndroidX, no Compose, no `KeyboardView`, no system restrictions. The micropho
 | Feature | Notes |
 |---|---|
 | 🎙 **Voice typing** | Built-in `SpeechRecognizer`, partial results in a status strip; works in `TYPE_NULL` editors like Termux |
-| 🌐 **On-device translation** | ML Kit Translate, 11 languages (incl. Hindi and Hungarian), copy / insert / edit results |
+| 🌐 **On-device translation** | ML Kit Translate, 11 languages, **auto-insert into the focused field** (default) or manual COPY / INSERT / EDIT |
 | 💡 **Word suggestions** | English, हिंदी (Devanagari) and Hinglish; 3 completions, learned words ranked higher, on/off toggle |
 | 🤖 **On-device AI** | ~1.2 MB next-word n-gram model, tappable autocorrect, per-feature toggles in Settings — no internet |
+| 💬 **UNIVERSAL AI REPLY** | One-tap replies from the visible conversation (opt-in reader) or selected text, through your own phone-local OpenCode Bridge — no provider key in the app |
 | 😊 **Emoji tray** | Scrollable grid, 176 emoji, tapping inserts without closing the tray |
 | 📋 **Clipboard** | One-tap paste into the focused app |
 | 🎞 **GIF button** | Opens GIPHY in the browser |
 | ⌨️ **QWERTY + numeric** | `?123` toggle, full ASCII punctuation, real `KeyEvent` support for Ctrl/Alt shortcuts |
 | 🔤 **Shift / caps lock** | One-tap shift, double-tap caps lock, key labels update live |
-| 📳 **Haptics** | Three strengths, cached `Vibrator`, respects the system vibration setting |
+| 📳 **Haptics + sound** | Crisp two-pulse haptics (three strengths, default Medium) and an independent key-click sound toggle |
 | 🎨 **6 themes** | AMOLED, Midnight, Sunset, Emerald, Sapphire, Ember — all driven by theme attributes |
-| 📐 **Size controls** | Key height 40–68 dp, keyboard width 70–100%, applied only to the keypad |
+| 📐 **Size controls** | Key height 36–60 dp, keyboard width 70–100%, applied only to the keypad — always fitted to the current window |
 | ⚡ **Instant startup** | A single layout is inflated once; no dependency injection, no Compose, no AndroidX |
+| ⌨️ **Low-latency keys** | Input is committed on `ACTION_DOWN`; haptics, sound, suggestions and learning all run *after* the commit |
+
+> **Typing performance first.** Keys commit text as soon as the finger touches them (no wait for lift, no duplicate on release). View references are cached once, and suggestion ranking, n-gram lookups and SharedPreferences writes run on a single background worker; only the text snapshot is taken on the main thread. Stale suggestion results are discarded, so fast typing never blocks on AI features. The press animation is cosmetic only.
 
 ---
 
@@ -408,7 +413,9 @@ Languages come from `arrays.xml` (English, Hindi, Spanish, French, German, Japan
 The panel has two modes driven by `translateResultShown`:
 
 - **Typing mode** — normal keys and DEL edit `translateInput` instead of the focused app (`typingInTranslator()`).
-- **Result mode** — shows the translation with **COPY**, **INSERT**, **EDIT**, and language label.
+- **Result mode** — shows the translation with **COPY**, **INSERT**, **EDIT**, and language label (Manual Insert), or auto-inserts it and returns to the normal keypad (default).
+
+**Auto Insert (default on):** each request captures the initiating `InputConnection` and `EditorInfo` (package, field id, input type). When ML Kit finishes, a stale/incomplete/failed result is rejected; a valid result is committed at the cursor of the *original* field (only an explicit selection is replaced), the result panel closes, and the keyboard stays open. If the app/field changed while translating, the result is kept for manual copying instead of being inserted elsewhere. **Settings → TRANSLATION** switches this off to keep the manual COPY / INSERT / EDIT flow.
 
 **Why:** keeping the keypad visible while the translator field is edited means the same keys work in both places, without a second keyboard. Models are cached per language pair in a `MutableMap<String, Translator>`.
 
@@ -421,10 +428,10 @@ The panel has two modes driven by `translateResultShown`:
 - Three setup buttons (permission, IME settings, picker) and a live status pill.
 - Haptic on/off switch and intensity seek bar.
 - Six theme cards, each with a checkmark.
-- Key height (40–68 dp) and width (70–100%) sliders with a live preview row.
+- Key height (36–60 dp) and width (70–100%) sliders with a live preview row.
 - Edge-to-edge handling: `setOnApplyWindowInsetsListener` pads the root by system bars, so content never touches the status bar.
 
-Settings live in three `SharedPreferences` files: `keyboard_haptics`, `keyboard_theme`, `keyboard_size` (plus `keyboard_suggestions` for the suggestion feature).
+Settings live in four `SharedPreferences` files: `keyboard_haptics`, `keyboard_sound`, `keyboard_theme`, `keyboard_size` (plus `keyboard_suggestions` for the suggestion feature).
 
 **Why:** simple preferences avoid a database or DataStore dependency, and the IME reads them directly on view creation.
 
@@ -632,6 +639,41 @@ Generation runs offline on the laptop, not in the app:
 
 ---
 
+### Phase 15 — Universal AI Reply (OpenCode Bridge)
+
+Shipped in **v1.3.0**. One tap on the toolbar's **AI** button writes the next message for the conversation currently on screen. No provider key lives in the app and no new Gradle dependency was added: it reuses the phone-local **OpenCode Bridge** (`http://127.0.0.1:8130/v1`, `Authorization: Bearer <BRIDGE_TOKEN>`) that AmiAI already runs.
+
+#### Step 15.1 — Context without monitoring chats
+
+`UniversalAiReplyService.kt` is an **opt-in accessibility service** whose `onAccessibilityEvent()` is deliberately empty — it never watches the screen continuously. Only when you tap **AI** does it take one bounded snapshot of the visible tree (≤24 levels, ≤1,200 nodes), choose the scrollable container with the most text leaves, and label messages incoming/outgoing from content descriptions or horizontal position. Replies we generate are remembered by prefix so our own answer is never mistaken for a new incoming message.
+
+The button uses three sources, in order:
+
+1. the last accessible conversation, when the reader is enabled and one is found;
+2. text selected in the focused field;
+3. the manual **AI context** panel (`aiPanel`), where you paste the message yourself.
+
+Nothing is invented — there is no fake transcript.
+
+#### Step 15.2 — Generation and insertion
+
+`OpenCodeBridgeClient.kt` posts an OpenAI-compatible `/chat/completions` request (system + user messages, `conversation_id` for continuity, 90 s read timeout), using only platform `HttpURLConnection` and `org.json`. **Settings → UNIVERSAL AI REPLY** holds the bridge URL, token, model, reply style (Casual / Professional / Friendly / Short / Detailed) and extra instructions; **Test connection** calls `/models` without spending a model request. The manifest sets `usesCleartextTraffic="true"` because Android 9+ blocks plain HTTP to a phone-local bridge by default.
+
+The target `InputConnection`, package, field id and input type are captured when the request starts. When the reply arrives it is inserted at the *original* cursor only if that field is still focused; otherwise it is kept as **pending** — tap **AI** again to insert it. Generation runs on a background executor, so typing is never blocked.
+
+#### Step 15.3 — Other changes in this release
+
+- **Key click sound** has its own toggle (`KeySoundEngine.kt`, `res/raw/key_click.wav`); the sample loads off the main thread and plays only after the character is committed.
+- **Settings → TRANSLATION → Auto-insert** can be switched off to restore the manual COPY / INSERT / EDIT flow (`TranslationSettings.kt`).
+- **Responsive layout:** key height, panel rows and the emoji grid are recomputed from current window metrics on every configuration change (portrait/landscape, split-screen). View references are cached in a `SparseArray`, all background work shares one executor, and `KBTRACE` log lines make layout debugging possible with `adb logcat -s KBTRACE`.
+
+#### Step 15.4 — Verification
+
+- `./gradlew assembleDebug` → BUILD SUCCESSFUL; APK built as `versionName 1.3.0` (`versionCode 4`).
+- APK stays ~65 MB — the bridge client adds no dependency.
+
+---
+
 ## 🏗 Architecture
 
 ```mermaid
@@ -646,6 +688,9 @@ flowchart TD
     H -->|None| I[QWERTY / numeric keypad]
     H -->|Emoji| J[Emoji GridView]
     H -->|Translate| K[ML Kit Translate<br/>+ typing field]
+    H -->|AI| N[UniversalAiReplyService<br/>on-demand context reader]
+    N --> O[OpenCodeBridgeClient<br/>phone-local OpenCode bridge]
+    O -->|reply at original cursor| C
     B --> L[SpeechRecognizer<br/>voice → commitText]
     M[MainActivity<br/>settings] -->|SharedPreferences| B
 ```
@@ -664,6 +709,7 @@ Data flow in one sentence: **one service reads preferences, one inflated view re
 | Toolbar | ☺ | Open/close the emoji tray |
 | Toolbar | GIF | Open GIPHY in the browser |
 | Toolbar | 文A | Open/close the translation panel |
+| Toolbar | AI | Generate a reply from the visible conversation or selected text; tap again to insert a pending reply |
 | Toolbar | ⚙ | Open keyboard settings |
 | Toolbar | ⋮ | Switch IME · settings · suggestions on/off |
 | Keypad | letters | Tap to type; `SHIFT` capitalizes; double-tap `SHIFT` = caps lock |
@@ -681,7 +727,7 @@ Data flow in one sentence: **one service reads preferences, one inflated view re
 TermuxKeyboard/
 ├── apk/TermuxKeyboard-debug.apk          # ready-to-download sideload build
 ├── app/
-│   ├── build.gradle.kts                 # SDK config, ML Kit Translate, version 1.2.0
+│   ├── build.gradle.kts                 # SDK config, ML Kit Translate, version 1.3.0
 │   ├── src/main/assets/
 │   │   └── next_word_model.txt          # 1.2 MB bundled next-word n-grams
 │   └── src/main/
@@ -694,6 +740,11 @@ TermuxKeyboard/
 │       │   ├── CorrectionEngine.kt      # SymSpell-style tappable autocorrect
 │       │   ├── AiSettings.kt            # shared preference keys for the toggles
 │       │   ├── HapticEngine.kt          # cached Vibrator, 3 strengths
+│       │   ├── KeySoundEngine.kt        # off-main-thread key click sample
+│       │   ├── AiReplySettings.kt       # bridge URL / token / model / style prefs
+│       │   ├── OpenCodeBridgeClient.kt  # HTTP /v1 chat client (no dependency)
+│       │   ├── UniversalAiReplyService.kt # opt-in, on-demand chat reader
+│       │   ├── TranslationSettings.kt   # auto-insert preference
 │       │   └── MainActivity.kt          # setup + preferences screen
 │       └── res/
 │           ├── layout/
@@ -702,7 +753,8 @@ TermuxKeyboard/
 │           ├── values/                  # attrs, colors, styles, strings, arrays
 │           ├── drawable/                # key backgrounds, mic, toggles, cards
 │           ├── animator/key_press.xml   # press feedback
-│           └── xml/method.xml           # IME subtype + settings activity
+│           ├── raw/key_click.wav        # short key-click sample
+│           └── xml/                     # method.xml + ai_reply_accessibility.xml
 ├── build.gradle.kts                     # plugin versions
 ├── settings.gradle.kts                  # repositories + module
 ├── gradle/wrapper/                      # Gradle 8.14.3 wrapper
@@ -727,6 +779,10 @@ TermuxKeyboard/
 | Next-word model is a 1.2 MB n-gram table, not an LLM | Instant inference, no download, no network, no battery drain |
 | Autocorrect is only a suggestion | Terminal/password fields must never be silently rewritten |
 | AI features have their own toggles | Users can return to the exact v1.1.0 behaviour in one tap |
+| AI Reply reader is opt-in and event-silent | It reads the visible tree only when you tap AI — no background chat monitoring |
+| Bridge URL and token are user settings, not baked into the APK | You supply your own phone-local OpenCode Bridge; the app ships no provider key |
+| `usesCleartextTraffic="true"` | Android 9+ otherwise blocks plain HTTP to `127.0.0.1:8130` |
+| AI replies target the original field only | A late result can never be inserted into the wrong app |
 | Suggestions hidden for `TYPE_NULL`-style editors with no cursor text | No guessing — typing stays untouched |
 | `handler.postDelayed` refresh | Debounces backspace repeat and avoids UI jank |
 | `<queries>` for speech intents | Without it, Android 11+ hides recognition services |
@@ -745,6 +801,11 @@ TermuxKeyboard/
 | Suggestions never appear | Check ⋮ → *Suggestions: On*; they only show in normal QWERTY mode with a word prefix before the cursor |
 | Hindi suggestions missing | Type the romanization (`namaste`, `theek`, `kya`) and look for the Devanagari variant, or start a Devanagari prefix if another IME/paste produced one |
 | Theme/size changes not applied | They take effect the next time the keyboard opens (`setInputView` re-inflate) |
+| AI Reply says the bridge is off | Settings → UNIVERSAL AI REPLY → enable it, paste `BRIDGE_TOKEN`, then tap **Test connection** |
+| "Cleartext HTTP traffic not permitted" | Keep `usesCleartextTraffic="true"`; the default bridge URL is `http://127.0.0.1:8130/v1` |
+| AI Reply finds no conversation | Enable the **UNIVERSAL AI REPLY reader** in Android accessibility settings, or paste the message into the AI panel yourself |
+| Reply ready but not inserted | Tap the AI button again — a pending reply is kept when the original field lost focus |
+| Key clicks unwanted | Settings → **KEY SOUND** toggle |
 | Build fails | Ensure `local.properties` points `sdk.dir` at your Android SDK, Java 17 is installed |
 
 ---

@@ -14,13 +14,17 @@
         </intent>
     </queries>
 
+    <!-- The AI reply bridge (Termux/OpenCode on the phone, or a LAN box) speaks
+         plain HTTP. Android 9+ blocks that by default, which made every bridge
+         call fail with "Cleartext HTTP traffic ... not permitted". -->
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"
@@ -43,6 +47,20 @@
             <meta-data
                 android:name="android.view.im"
                 android:resource="@xml/method" />
+        </service>
+
+        <!-- Optional, opt-in accessibility reader for UNIVERSAL AI REPLY. -->
+        <service
+            android:name=".UniversalAiReplyService"
+            android:exported="true"
+            android:label="@string/ai_reply_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ai_reply_accessibility" />
         </service>
     </application>
 

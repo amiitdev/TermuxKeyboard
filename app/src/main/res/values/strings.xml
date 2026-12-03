@@ -24,4 +24,7 @@
     <string name="clipboard_empty">Clipboard is empty</string>
     <string name="clipboard_pasted">Clipboard pasted</string>
     <string name="emoji_added">Emoji inserted</string>
+
+    <string name="ai_reply_service_label">UNIVERSAL AI REPLY reader</string>
+    <string name="ai_reply_service_description">Reads the visible conversation only when you tap the AI Reply button on the keyboard. Does not monitor or store chats.</string>
 </resources>

@@ -36,4 +36,9 @@
         <item>de</item><item>ja</item><item>ar</item><item>it</item>
         <item>pt</item><item>ru</item><item>hu</item>
     </string-array>
+
+    <string-array name="ai_reply_styles">
+        <item>Casual</item><item>Professional</item><item>Friendly</item>
+        <item>Short</item><item>Detailed</item>
+    </string-array>
 </resources>

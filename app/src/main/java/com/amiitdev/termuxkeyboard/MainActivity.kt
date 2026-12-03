@@ -8,13 +8,17 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
+import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -24,18 +28,54 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_RECORD_AUDIO = 7
-        private const val DEFAULT_HEIGHT = 52
+        private const val DEFAULT_HEIGHT = 44
+        private const val MIN_HEIGHT = 36
+        private const val MAX_HEIGHT = 60
         private const val DEFAULT_WIDTH = 100
     }
 
     private lateinit var statusText: TextView
 
     private val hapticPrefs by lazy { getSharedPreferences("keyboard_haptics", MODE_PRIVATE) }
+    private val soundPrefs by lazy { getSharedPreferences(KeySoundEngine.PREFS, MODE_PRIVATE) }
     private val themePrefs by lazy { getSharedPreferences("keyboard_theme", MODE_PRIVATE) }
     private val sizePrefs by lazy { getSharedPreferences("keyboard_size", MODE_PRIVATE) }
     private val aiPrefs by lazy { getSharedPreferences(AiSettings.PREFS, MODE_PRIVATE) }
+    private val translationPrefs by lazy {
+        getSharedPreferences(TranslationSettings.PREFS, MODE_PRIVATE)
+    }
+    private val aiReplyPrefs by lazy {
+        getSharedPreferences(AiReplySettings.PREFS, MODE_PRIVATE)
+    }
 
-    private fun keyHeight(): Int = sizePrefs.getInt("key_height_dp", DEFAULT_HEIGHT).coerceIn(40, 68)
+    private lateinit var bridgeUrlField: EditText
+    private lateinit var bridgeTokenField: EditText
+    private lateinit var bridgeModelField: EditText
+    private lateinit var aiCustomField: EditText
+
+    private fun saveAiReplyFields() {
+        if (!::bridgeUrlField.isInitialized) return
+        // commit(), not apply(): the process can be killed right after onPause and
+        // the pasted token must not be lost on the way to disk.
+        aiReplyPrefs.edit()
+            .putString(AiReplySettings.KEY_BRIDGE_URL, bridgeUrlField.text.toString())
+            .putString(AiReplySettings.KEY_BRIDGE_TOKEN, bridgeTokenField.text.toString())
+            .putString(AiReplySettings.KEY_MODEL, bridgeModelField.text.toString())
+            .putString(AiReplySettings.KEY_CUSTOM, aiCustomField.text.toString())
+            .commit()
+    }
+
+    override fun onPause() {
+        saveAiReplyFields()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        saveAiReplyFields()
+        super.onStop()
+    }
+
+    private fun keyHeight(): Int = sizePrefs.getInt("key_height_dp", DEFAULT_HEIGHT).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
     private fun keyWidth(): Int = sizePrefs.getInt("keyboard_width_pct", DEFAULT_WIDTH).coerceIn(70, 100)
 
     private fun themeStyle(index: Int) = when (index) {
@@ -73,7 +113,10 @@ class MainActivity : Activity() {
         }
 
         setupHapticSettings()
+        setupSoundSettings()
         setupAiSettings()
+        setupTranslationSettings()
+        setupAiReplySettings()
         setupThemeButtons()
         setupSizeSettings()
         refreshStatus()
@@ -156,7 +199,7 @@ class MainActivity : Activity() {
         val label = findViewById<TextView>(R.id.intensityLabel)
 
         switch.isChecked = hapticPrefs.getBoolean(HapticEngine.KEY_ENABLED, true)
-        seek.progress = hapticPrefs.getInt(HapticEngine.KEY_INTENSITY, 0)
+        seek.progress = hapticPrefs.getInt(HapticEngine.KEY_INTENSITY, HapticEngine.DEFAULT_INTENSITY)
 
         fun updateLabel(progress: Int) {
             label.text = "Intensity: " + when (progress) {
@@ -178,6 +221,14 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun setupSoundSettings() {
+        val switch = findViewById<Switch>(R.id.switchKeySound)
+        switch.isChecked = soundPrefs.getBoolean(KeySoundEngine.KEY_ENABLED, true)
+        switch.setOnCheckedChangeListener { _, on ->
+            soundPrefs.edit().putBoolean(KeySoundEngine.KEY_ENABLED, on).apply()
+        }
+    }
+
     private fun setupAiSettings() {
         val nextWord = findViewById<Switch>(R.id.switchNextWord)
         val autocorrect = findViewById<Switch>(R.id.switchAutocorrect)
@@ -195,16 +246,113 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun setupTranslationSettings() {
+        val switch = findViewById<Switch>(R.id.switchAutoInsert)
+        switch.isChecked = translationPrefs.getBoolean(
+            TranslationSettings.KEY_AUTO_INSERT,
+            TranslationSettings.DEFAULT_AUTO_INSERT
+        )
+        switch.setOnCheckedChangeListener { _, on ->
+            translationPrefs.edit()
+                .putBoolean(TranslationSettings.KEY_AUTO_INSERT, on)
+                .apply()
+        }
+    }
+
+    private fun setupAiReplySettings() {
+        val prefs = aiReplyPrefs
+
+        val bridgeSwitch = findViewById<Switch>(R.id.switchBridgeEnabled)
+        bridgeSwitch.isChecked = prefs.getBoolean(
+            AiReplySettings.KEY_ENABLED, AiReplySettings.DEFAULT_ENABLED
+        )
+        bridgeSwitch.setOnCheckedChangeListener { _, on ->
+            prefs.edit().putBoolean(AiReplySettings.KEY_ENABLED, on).apply()
+        }
+
+        findViewById<View>(R.id.btnAiAccessibility).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Could not open accessibility settings", Toast.LENGTH_SHORT)
+                    .show()
+            }
+        }
+
+        bridgeUrlField = findViewById(R.id.editBridgeUrl)
+        bridgeTokenField = findViewById(R.id.editBridgeToken)
+        bridgeModelField = findViewById(R.id.editBridgeModel)
+        aiCustomField = findViewById(R.id.editAiCustom)
+        bridgeUrlField.setText(
+            prefs.getString(AiReplySettings.KEY_BRIDGE_URL, AiReplySettings.DEFAULT_URL)
+        )
+        bridgeTokenField.setText(prefs.getString(AiReplySettings.KEY_BRIDGE_TOKEN, ""))
+        bridgeModelField.setText(
+            prefs.getString(AiReplySettings.KEY_MODEL, AiReplySettings.DEFAULT_MODEL)
+        )
+        aiCustomField.setText(
+            prefs.getString(AiReplySettings.KEY_CUSTOM, AiReplySettings.DEFAULT_CUSTOM)
+        )
+
+        // Tapping from one field to the next saves here; leaving the screen while a
+        // field still has focus is handled by onPause/onStop -> saveAiReplyFields().
+        arrayOf(bridgeUrlField, bridgeTokenField, bridgeModelField, aiCustomField).forEach {
+            field -> field.setOnFocusChangeListener { _, focused ->
+                if (!focused) saveAiReplyFields()
+            }
+        }
+
+        val testStatus = findViewById<TextView>(R.id.bridgeTestStatus)
+        findViewById<View>(R.id.btnTestBridge).setOnClickListener { button ->
+            // Read straight from the fields: focus may not have moved yet, so the
+            // saved copy could be one edit behind.
+            val base = bridgeUrlField.text.toString()
+            val token = bridgeTokenField.text.toString()
+            saveAiReplyFields()
+            button.isEnabled = false
+            testStatus.text = "Testing…"
+            Thread {
+                val result = try {
+                    OpenCodeBridgeClient.check(base, token)
+                } catch (e: Exception) {
+                    "Error — ${e.message ?: e.javaClass.simpleName}"
+                }
+                runOnUiThread {
+                    testStatus.text = result
+                    button.isEnabled = true
+                }
+            }.start()
+        }
+
+        val style = findViewById<Spinner>(R.id.spinnerAiStyle)
+        val labels = resources.getStringArray(R.array.ai_reply_styles).toList()
+        val adapter = ArrayAdapter(
+            ContextThemeWrapper(this, R.style.AppTheme),
+            R.layout.spinner_item, labels
+        )
+        adapter.setDropDownViewResource(R.layout.spinner_dropdown_item)
+        style.adapter = adapter
+        style.setSelection(prefs.getInt(AiReplySettings.KEY_STYLE, AiReplySettings.DEFAULT_STYLE))
+        style.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: android.widget.AdapterView<*>?, v: View?, position: Int, id: Long
+            ) {
+                prefs.edit().putInt(AiReplySettings.KEY_STYLE, position).apply()
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+        }
+    }
+
     private fun setupSizeSettings() {
         val heightSeek = findViewById<SeekBar>(R.id.seekKeyHeight)
         val widthSeek = findViewById<SeekBar>(R.id.seekWidth)
-        heightSeek.progress = keyHeight() - 40
+        heightSeek.progress = keyHeight() - MIN_HEIGHT
         widthSeek.progress = keyWidth() - 70
         updateSizePreview()
 
         heightSeek.setOnSeekBarChangeListener(seekListener { progress, fromUser ->
             if (fromUser) {
-                sizePrefs.edit().putInt("key_height_dp", progress + 40).apply()
+                sizePrefs.edit().putInt("key_height_dp", progress + MIN_HEIGHT).apply()
                 updateSizePreview()
             }
         })
@@ -219,7 +367,7 @@ class MainActivity : Activity() {
                 .putInt("key_height_dp", DEFAULT_HEIGHT)
                 .putInt("keyboard_width_pct", DEFAULT_WIDTH)
                 .apply()
-            heightSeek.progress = DEFAULT_HEIGHT - 40
+            heightSeek.progress = DEFAULT_HEIGHT - MIN_HEIGHT
             widthSeek.progress = DEFAULT_WIDTH - 70
             updateSizePreview()
             Toast.makeText(this, "Keypad size reset", Toast.LENGTH_SHORT).show()
